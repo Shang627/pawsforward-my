@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   Calculator,
@@ -6,6 +6,7 @@ import {
   Link2,
   ShieldAlert,
   ShieldCheck,
+  Sliders,
   XCircle,
 } from "lucide-react";
 import { COPY, Lang } from "../i18n";
@@ -15,6 +16,18 @@ import {
   SubmittedRecord,
 } from "../ml/antiFraudEngine";
 import { LedgerEntry, verifyLedgerChain } from "../ml/hashChainLedger";
+
+interface SimListing {
+  id: string;
+  r: string; // rescuer group
+  sp: number;
+  age: number;
+  inj: number;
+  p: number; // calibrated >100d risk
+  b: number; // RM care burden
+  y: number; // true historical >100d unadopted
+  pw: number; // simulated popularity weight
+}
 
 interface Props {
   lang: Lang;
@@ -27,20 +40,22 @@ const INITIAL_REGISTRY: SubmittedRecord[] = [
   {
     id: "PF-9041",
     rescuerId: "rescuer_selangor_01",
-    petName: "Brownie",
+    petName: "Historical Case 9041",
     dHashHex: "8f8e9c9c38706060",
     timestampMs: Date.now() - 3600 * 1000 * 5,
     urgencyScore: 78,
   },
-  {
-    id: "PF-9042",
-    rescuerId: "rescuer_penang_14",
-    petName: "Oyen",
-    dHashHex: "f0e8c8c080c0e0f0",
-    timestampMs: Date.now() - 3600 * 1000 * 2,
-    urgencyScore: 64,
-  },
 ];
+
+function computeGini(values: number[]): number {
+  const arr = [...values].sort((a, b) => a - b);
+  const n = arr.length;
+  const sum = arr.reduce((a, b) => a + b, 0);
+  if (n === 0 || sum === 0) return 0;
+  let num = 0;
+  for (let i = 0; i < n; i++) num += (2 * (i + 1) - n - 1) * arr[i];
+  return num / (n * sum);
+}
 
 export const AntiFraudImpactTab: React.FC<Props> = ({
   lang,
@@ -57,9 +72,104 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
   const [verdict, setVerdict] = useState<AntiFraudVerdict | null>(null);
   const [chainValid, setChainValid] = useState<boolean | null>(null);
 
-  const [conversionPct, setConversionPct] = useState(5.0);
-  const [avgDonationRm, setAvgDonationRm] = useState(10);
-  const [paymentRail, setPaymentRail] = useState<"fpx" | "stripe">("fpx");
+  // Live Interactive Fund-Allocation Simulator State (200 real anonymized listings!)
+  const [simSample, setSimSample] = useState<SimListing[]>([]);
+  const [budgetRm, setBudgetRm] = useState(10000);
+  const [riskExponent, setRiskExponent] = useState(1.5);
+  const [capPct, setCapPct] = useState(5);
+  const [injectSpamRescuer, setInjectSpamRescuer] = useState(false);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}models/allocation_sim_sample.json`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => setSimSample(rows))
+      .catch(() => {});
+  }, []);
+
+  const liveSim = useMemo(() => {
+    if (simSample.length === 0) return null;
+    const rows: SimListing[] = [...simSample];
+    if (injectSpamRescuer) {
+      // Inject 25 adversarial high-risk listings under ONE spam rescuer to prove 5% cap live!
+      for (let i = 0; i < 25; i++) {
+        rows.push({
+          id: `SPAM-${i + 1}`,
+          r: "SPAM_ATTACKER",
+          sp: 1,
+          age: 48,
+          inj: 1,
+          p: 0.72,
+          b: 650,
+          y: 1,
+          pw: 0.5,
+        });
+      }
+    }
+
+    const n = rows.length;
+    const popSum = rows.reduce((s, r) => s + r.pw, 0);
+    const allocPop = rows.map((r) => (budgetRm * r.pw) / popSum);
+    const allocUni = rows.map(() => budgetRm / n);
+
+    const rawW = rows.map((r) => Math.pow(Math.max(r.p, 0.01), riskExponent) * Math.sqrt(Math.max(r.b, 1)));
+    const wSum = rawW.reduce((a, b) => a + b, 0);
+    const allocAiUncapped = rawW.map((w) => (budgetRm * w) / wSum);
+
+    // Apply per-rescuer cap iteratively
+    const allocAi = [...allocAiUncapped];
+    const maxPer = (budgetRm * capPct) / 100;
+    for (let iter = 0; iter < 8; iter++) {
+      const totals: Record<string, number> = {};
+      for (let i = 0; i < n; i++) totals[rows[i].r] = (totals[rows[i].r] || 0) + allocAi[i];
+      let anyOver = false;
+      const over = new Array(n).fill(false);
+      for (let i = 0; i < n; i++) {
+        if (totals[rows[i].r] > maxPer + 1e-4) {
+          anyOver = true;
+          over[i] = true;
+          allocAi[i] *= maxPer / totals[rows[i].r];
+        }
+      }
+      if (!anyOver) break;
+      const used = allocAi.reduce((a, b) => a + b, 0);
+      const deficit = budgetRm - used;
+      let underW = 0;
+      for (let i = 0; i < n; i++) if (!over[i]) underW += rawW[i];
+      if (underW > 0 && deficit > 1e-4) {
+        for (let i = 0; i < n; i++) if (!over[i]) allocAi[i] += (deficit * rawW[i]) / underW;
+      }
+    }
+
+    const summarize = (alloc: number[]) => {
+      let unadopted = 0;
+      let seniors = 0;
+      const byRescuer: Record<string, number> = {};
+      const ratios: number[] = [];
+      for (let i = 0; i < n; i++) {
+        if (rows[i].y === 1) unadopted += alloc[i];
+        if (rows[i].age >= 36) seniors += alloc[i];
+        byRescuer[rows[i].r] = (byRescuer[rows[i].r] || 0) + alloc[i];
+        ratios.push(alloc[i] / Math.max(rows[i].b, 1));
+      }
+      const maxR = Math.max(...Object.values(byRescuer));
+      const spamShare = ((byRescuer["SPAM_ATTACKER"] || 0) / budgetRm) * 100;
+      return {
+        unadoptedPct: (unadopted / budgetRm) * 100,
+        seniorsPct: (seniors / budgetRm) * 100,
+        maxRescuerPct: (maxR / budgetRm) * 100,
+        spamSharePct: spamShare,
+        gini: computeGini(ratios),
+      };
+    };
+
+    return {
+      pop: summarize(allocPop),
+      uni: summarize(allocUni),
+      aiUncapped: summarize(allocAiUncapped),
+      aiCapped: summarize(allocAi),
+      nListings: n,
+    };
+  }, [simSample, budgetRm, riskExponent, capPct, injectSpamRescuer]);
 
   const runFraudTest = () => {
     const hashToUse = candidateHash.trim() || "1234567890abcdef";
@@ -82,31 +192,136 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
     }
   };
 
-  const handleVerifyLedger = async () => {
-    const ok = await verifyLedgerChain(ledger);
-    setChainValid(ok);
-  };
-
-  const payingUsers = Math.round(1000 * (conversionPct / 100));
-  const grossRm = payingUsers * avgDonationRm;
-  const grossUsd = grossRm / 4.45;
-  const paymentFeePct = paymentRail === "fpx" ? 0.015 : 0.034;
-  const netToAnimalsRm = grossRm * (1 - paymentFeePct);
-  const netMarginPct = (1 - paymentFeePct) * 100;
-
   return (
     <div className="space-y-6">
-      {/* Section 1: Dual-Layer Anti-Fraud Sandbox */}
+      {/* Section 1: LIVE Interactive Fund-Allocation Simulator (200 Real Listings) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Sliders className="w-5 h-5 text-emerald-600" />
+              Live Interactive Fund-Allocation Simulator (200 Real Anonymized PetFinder.my Listings)
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Recalculates live in your browser on real nested-CV out-of-fold predictions. Toggle the
+              adversarial spam rescuer to see the per-rescuer cap protect donor funds in real time.
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-bold px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={injectSpamRescuer}
+              onChange={(e) => setInjectSpamRescuer(e.target.checked)}
+              className="accent-rose-600"
+            />
+            Inject Spam Rescuer (+25 High-Risk Listings)
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Total Pool Budget: <strong>RM {budgetRm.toLocaleString()}</strong>
+            </label>
+            <input
+              type="range"
+              min={2000}
+              max={50000}
+              step={1000}
+              value={budgetRm}
+              onChange={(e) => setBudgetRm(Number(e.target.value))}
+              className="w-full accent-emerald-600"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Risk Priority Exponent (α): <strong>{riskExponent.toFixed(1)}</strong>
+            </label>
+            <input
+              type="range"
+              min={0}
+              max={2.5}
+              step={0.1}
+              value={riskExponent}
+              onChange={(e) => setRiskExponent(Number(e.target.value))}
+              className="w-full accent-emerald-600"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Per-Rescuer Anti-Abuse Cap: <strong>{capPct}%</strong> (RM {((budgetRm * capPct) / 100).toFixed(0)})
+            </label>
+            <input
+              type="range"
+              min={2}
+              max={15}
+              step={1}
+              value={capPct}
+              onChange={(e) => setCapPct(Number(e.target.value))}
+              className="w-full accent-emerald-600"
+            />
+          </div>
+        </div>
+
+        {liveSim && (
+          <div className="space-y-3">
+            {injectSpamRescuer && (
+              <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs text-amber-950 font-medium">
+                <strong>Adversarial Cap Proof:</strong> Without cap, SPAM_ATTACKER captures{" "}
+                <strong>{liveSim.aiUncapped.spamSharePct.toFixed(1)}%</strong> (RM{" "}
+                {((budgetRm * liveSim.aiUncapped.spamSharePct) / 100).toFixed(0)}). With our {capPct}% cap,
+                attacker is throttled to <strong>{liveSim.aiCapped.spamSharePct.toFixed(1)}%</strong> — protecting{" "}
+                <strong>
+                  RM {((budgetRm * (liveSim.aiUncapped.spamSharePct - liveSim.aiCapped.spamSharePct)) / 100).toFixed(0)}
+                </strong>{" "}
+                for legitimate rescues!
+              </div>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 pr-3">Allocation Policy ({liveSim.nListings} Listings)</th>
+                    <th className="py-2 pr-3">Budget to True &gt;100d Unadopted</th>
+                    <th className="py-2 pr-3">Budget to Seniors (36m+)</th>
+                    <th className="py-2 pr-3">Max Single Rescuer Share</th>
+                    <th className="py-2 pr-3">Need-Weighted Gini</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    { name: "Simulated Popularity Baseline", d: liveSim.pop, hi: false },
+                    { name: "Uniform Split (Primary Control)", d: liveSim.uni, hi: false },
+                    { name: `PawsForward AI (α=${riskExponent.toFixed(1)}, ${capPct}% Cap)`, d: liveSim.aiCapped, hi: true },
+                  ].map((r) => (
+                    <tr
+                      key={r.name}
+                      className={`border-b border-slate-100 ${r.hi ? "bg-emerald-50/70 font-bold text-emerald-950" : "text-slate-700"}`}
+                    >
+                      <td className="py-2.5 pr-3">{r.name}</td>
+                      <td className="py-2.5 pr-3">{r.d.unadoptedPct.toFixed(1)}%</td>
+                      <td className="py-2.5 pr-3">{r.d.seniorsPct.toFixed(1)}%</td>
+                      <td className="py-2.5 pr-3">{r.d.maxRescuerPct.toFixed(1)}%</td>
+                      <td className="py-2.5 pr-3">{r.d.gini.toFixed(3)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Section 2: Dual-Layer Anti-Fraud Sandbox */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
           <div>
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-emerald-600" />
-              Dual-Layer Anti-Fraud Sandbox (dHash + 128-d ONNX Embedding + Velocity Cap)
+              Dual-Layer Anti-Fraud Sandbox (64-bit dHash + Trained 960-d Backbone Embedding)
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              Catches exact duplicates via 64-bit dHash AND cropped/rotated stolen photos via 128-d
-              ONNX cosine similarity, plus rescuer velocity throttling (5% pool cap).
+              Catches exact duplicates via dHash, cropped/rotated re-uploads via trained 960-d cosine similarity, and burst spam via velocity limits.
             </p>
           </div>
           {latestDHash && (
@@ -118,16 +333,14 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
               }}
               className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 hover:bg-amber-200"
             >
-              Load Uploaded Photo dHash + 128-d Embedding
+              Load Uploaded Photo Fingerprint
             </button>
           )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm items-end">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Photo dHash (64-bit Hex)
-            </label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Photo dHash (64-bit Hex)</label>
             <input
               type="text"
               value={candidateHash}
@@ -184,34 +397,13 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => {
-              setCandidateHash(
-                Math.floor(Math.random() * 1e15)
-                  .toString(16)
-                  .padStart(16, "a")
-                  .slice(0, 16)
-              );
+              setCandidateHash(Math.floor(Math.random() * 1e15).toString(16).padStart(16, "a").slice(0, 16));
               setUseLatestEmb(false);
               setVelocity24h(14);
             }}
             className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100"
           >
             Preset: Bot Velocity Burst (14/24h)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCandidateHash(
-                Math.floor(Math.random() * 1e15)
-                  .toString(16)
-                  .padStart(16, "c")
-                  .slice(0, 16)
-              );
-              setUseLatestEmb(false);
-              setVelocity24h(1);
-            }}
-            className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100"
-          >
-            Preset: Clean New Listing
           </button>
         </div>
 
@@ -238,16 +430,14 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
                 {verdict.allocationMultiplier * 100}%
               </div>
               {verdict.flags.map((f, i) => (
-                <p key={i} className="text-xs">
-                  {f}
-                </p>
+                <p key={i} className="text-xs">{f}</p>
               ))}
             </div>
           </div>
         )}
       </div>
 
-      {/* Section 2: Browser SHA-256 Tamper-Evident Public Ledger */}
+      {/* Section 3: Session SHA-256 Ledger */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -256,7 +446,7 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
           </h2>
           <button
             type="button"
-            onClick={handleVerifyLedger}
+            onClick={async () => setChainValid(await verifyLedgerChain(ledger))}
             className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white transition"
           >
             {t.verifyLedger}
@@ -281,7 +471,7 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
               <tr className="border-b border-slate-200 text-slate-500">
                 <th className="py-2 pr-3">#</th>
                 <th className="py-2 pr-3">Action (Simulated)</th>
-                <th className="py-2 pr-3">Target Rescue</th>
+                <th className="py-2 pr-3">Target Historical Case</th>
                 <th className="py-2 pr-3">Gross / Net (RM)</th>
                 <th className="py-2 pr-3">SHA-256 Block Hash</th>
               </tr>
@@ -295,9 +485,7 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
                   <td className="py-2 pr-3 font-semibold text-emerald-700">
                     RM {e.amountRm} → RM {e.netToAnimalRm.toFixed(2)}
                   </td>
-                  <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">
-                    {e.hash.slice(0, 18)}…
-                  </td>
+                  <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">{e.hash.slice(0, 18)}…</td>
                 </tr>
               ))}
             </tbody>
@@ -305,153 +493,47 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Section 3: Validated RM 10,000 Allocation Simulation V2 */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-        <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-          <BarChart3 className="w-5 h-5 text-amber-600" />
-          Validated Fund-Allocation Simulation V3 (RM 10,000 across 1,000 Real Listings)
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {[
-            {
-              metric: "Funds Reaching Truly Unadopted (>100d) Pets",
-              sq: 25.1,
-              uni: 28.8,
-              ai: 52.73,
-              lift: "+110.1% (2.10×) vs Status Quo",
-            },
-            {
-              metric: "Funds Reaching Senior Pets (36+ months)",
-              sq: 5.68,
-              uni: 9.1,
-              ai: 13.45,
-              lift: "2.37× vs Status Quo",
-            },
-            {
-              metric: "Max Single-Rescuer Concentration (Lower = Safer)",
-              sq: 3.36,
-              uni: 3.1,
-              ai: 1.53,
-              lift: "-54.5% Abuse Concentration",
-            },
-          ].map((row) => {
-            const scaleMax = Math.max(row.sq, row.uni, row.ai) * 1.15;
-            return (
-            <div key={row.metric} className="rounded-xl border border-slate-200 p-4 space-y-2.5">
-              <div className="text-xs font-bold text-slate-800">{row.metric}</div>
-              <div className="inline-block text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                {row.lift}
-              </div>
-              <div className="space-y-1.5 text-xs">
-                <div>
-                  <div className="flex justify-between text-slate-500">
-                    <span>Status Quo (Popularity)</span>
-                    <span>{row.sq}%</span>
-                  </div>
-                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-slate-400" style={{ width: `${(row.sq / scaleMax) * 100}%` }} />
-                  </div>
-                </div>
-                <div>
-                  <div className="flex justify-between text-slate-500">
-                    <span>Uniform Split</span>
-                    <span>{row.uni}%</span>
-                  </div>
-                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-sky-400" style={{ width: `${(row.uni / scaleMax) * 100}%` }} />
-                  </div>
-                </div>
-                <div>
-                  <div className="flex justify-between font-bold text-emerald-800">
-                    <span>PawsForward AI Optimizer</span>
-                    <span>{row.ai}%</span>
-                  </div>
-                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-emerald-500" style={{ width: `${(row.ai / scaleMax) * 100}%` }} />
-                  </div>
-                </div>
-              </div>
-            </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Section 4: Unit Economics */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+      {/* Section 4: Honest 3-Stage Deployment Cost & Operations Breakdown */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
         <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
           <Calculator className="w-5 h-5 text-indigo-600" />
-          Unit Economics &amp; Margin Sensitivity (Per 1,000 Active Monthly Users)
+          Honest 3-Stage Cost Breakdown: Zero Server-Side AI Inference Cost
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Micro-Donation Conversion: <strong>{conversionPct.toFixed(1)}%</strong> ({payingUsers} donors)
-            </label>
-            <input
-              type="range"
-              min={1}
-              max={15}
-              step={0.5}
-              value={conversionPct}
-              onChange={(e) => setConversionPct(Number(e.target.value))}
-              className="w-full accent-indigo-600"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Avg Contribution: <strong>RM {avgDonationRm}</strong> (~${(avgDonationRm / 4.45).toFixed(2)} USD)
-            </label>
-            <input
-              type="range"
-              min={5}
-              max={30}
-              step={1}
-              value={avgDonationRm}
-              onChange={(e) => setAvgDonationRm(Number(e.target.value))}
-              className="w-full accent-indigo-600"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Payment Rail</label>
-            <select
-              value={paymentRail}
-              onChange={(e) => setPaymentRail(e.target.value as "fpx" | "stripe")}
-              className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs"
-            >
-              <option value="fpx">Malaysia FPX / DuitNow QR (~1.5% fee)</option>
-              <option value="stripe">International Card / Stripe (~3.4% fee)</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5">
-            <div className="text-[11px] font-semibold text-emerald-800">Monthly AI + Hosting Cost</div>
-            <div className="text-2xl font-extrabold text-emerald-700 mt-0.5">$0.00</div>
-            <div className="text-[11px] text-emerald-700/80">100% browser Distilled ONNX + Static CDN</div>
-          </div>
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-            <div className="text-[11px] font-semibold text-slate-600">Gross Funds Raised / 1k MAU</div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-0.5">RM {grossRm}</div>
-            <div className="text-[11px] text-slate-500">≈ ${grossUsd.toFixed(1)} USD / month</div>
-          </div>
-          <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3.5">
-            <div className="text-[11px] font-semibold text-indigo-800">Net Funds to Animals</div>
-            <div className="text-2xl font-extrabold text-indigo-900 mt-0.5">
-              RM {netToAnimalsRm.toFixed(0)}
-            </div>
-            <div className="text-[11px] text-indigo-700/80">
-              After {(paymentFeePct * 100).toFixed(1)}% payment rail fee
-            </div>
-          </div>
-          <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5">
-            <div className="text-[11px] font-semibold text-amber-800">Net Fundraising Margin</div>
-            <div className="text-2xl font-extrabold text-amber-900 mt-0.5">
-              {netMarginPct.toFixed(1)}%
-            </div>
-            <div className="text-[11px] text-amber-700/80">Zero API burn at any scale</div>
-          </div>
+        <p className="text-xs text-slate-600">
+          AI vision and risk inference always run in the user&apos;s browser (<strong>$0.00/mo AI server bills</strong>).
+          Below we transparently separate AI inference from non-AI hosting, payment rail, and database costs per 1,000 MAU:
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 text-slate-500">
+                <th className="py-2 pr-3">Deployment Stage</th>
+                <th className="py-2 pr-3">Server AI Inference</th>
+                <th className="py-2 pr-3">Hosting &amp; DB / 1k MAU</th>
+                <th className="py-2 pr-3">Payment &amp; Security Scope</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-b border-slate-100 bg-emerald-50/50">
+                <td className="py-2.5 pr-3 font-bold">1. Hackathon Prototype (Live Now)</td>
+                <td className="py-2.5 pr-3 font-bold text-emerald-700">$0.00 / mo</td>
+                <td className="py-2.5 pr-3">$0.00 (GitHub Pages CDN)</td>
+                <td className="py-2.5 pr-3">Simulated checkout + browser session SHA-256 ledger</td>
+              </tr>
+              <tr className="border-b border-slate-100">
+                <td className="py-2.5 pr-3 font-bold">2. Small Shelter Pilot (1k–5k MAU)</td>
+                <td className="py-2.5 pr-3 font-bold text-emerald-700">$0.00 / mo</td>
+                <td className="py-2.5 pr-3">$0–$5 / mo (Cloudflare Workers + D1)</td>
+                <td className="py-2.5 pr-3">Real FPX/DuitNow webhook (~1.5% fee) + server-signed ledger + rescuer ID verification</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 pr-3 font-bold">3. Full PetFinder.my Production (50k+ MAU)</td>
+                <td className="py-2.5 pr-3 font-bold text-emerald-700">$0.00 / mo</td>
+                <td className="py-2.5 pr-3">~$20–$50 / mo (Managed Postgres + CDN)</td>
+                <td className="py-2.5 pr-3">Automated payout reconciliation, vet-clinic voucher verification &amp; human abuse review</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

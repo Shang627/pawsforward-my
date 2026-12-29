@@ -4,13 +4,15 @@ import {
   Award,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
   Download,
   Eye,
   Heart,
   ShieldAlert,
   Sparkles,
   Upload,
-  Zap,
 } from "lucide-react";
 import { COPY, Lang } from "../i18n";
 import {
@@ -23,26 +25,45 @@ import {
 
 interface Props {
   lang: Lang;
+  results: VisionAnalysisResult[];
+  setResults: React.Dispatch<React.SetStateAction<VisionAnalysisResult[]>>;
+  selectedIdx: number;
+  setSelectedIdx: React.Dispatch<React.SetStateAction<number>>;
+  unlockedHd: boolean;
+  setUnlockedHd: React.Dispatch<React.SetStateAction<boolean>>;
+  fundedMilestones: Record<string, boolean>;
+  onFundMilestone: (milestoneKey: string, amountRm: number, label: string, targetPet: string) => void;
   onAnalysisComplete?: (result: VisionAnalysisResult) => void;
   onSimulatedDonate?: (amountRm: number, donorAction: string, targetPet: string) => void;
 }
 
 export const PhotoCoachTab: React.FC<Props> = ({
   lang,
+  results,
+  setResults,
+  selectedIdx,
+  setSelectedIdx,
+  unlockedHd,
+  setUnlockedHd,
+  fundedMilestones,
+  onFundMilestone,
   onAnalysisComplete,
   onSimulatedDonate,
 }) => {
   const t = COPY[lang];
-  const [results, setResults] = useState<VisionAnalysisResult[]>([]);
-  const [selectedIdx, setSelectedIdx] = useState(0);
   const [petName, setPetName] = useState("Mochi");
+  const [cardMessage, setCardMessage] = useState("Sending warm meals across Malaysia!");
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHeatmap, setShowHeatmap] = useState(true);
-  const [unlockedHd, setUnlockedHd] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [twinSpeciesFilter, setTwinSpeciesFilter] = useState<"All" | "Dog" | "Cat">("All");
   const [allTwins, setAllTwins] = useState<ShelterTwinProfile[]>([]);
+
+  const imgMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const camCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cardCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     loadTwinsAndOodBundle().then((b) => {
@@ -50,12 +71,9 @@ export const PhotoCoachTab: React.FC<Props> = ({
     });
   }, []);
 
-  const imgMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
-  const camCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const cardCanvasRef = useRef<HTMLCanvasElement | null>(null);
-
   const activeResult = results[selectedIdx] ?? null;
 
+  // Single authoritative displayedTwin used by UI, Milestones, Card, AND Payment/Ledger!
   const displayedTwin = (() => {
     if (!activeResult || activeResult.isLikelyNonPet) return null;
     if (twinSpeciesFilter === "All" || allTwins.length === 0 || activeResult.embedding.length === 0) {
@@ -75,32 +93,19 @@ export const PhotoCoachTab: React.FC<Props> = ({
     return { ...best, similarityPct: Math.max(52, Math.min(99, Math.round(((bestSim + 1) / 2) * 100))) };
   })();
 
-  const runDemoUrls = async (items: { url: string; name: string }[]) => {
-    setError(null);
-    setUnlockedHd(false);
-    setAnalyzing(true);
-    try {
-      const analyzed: VisionAnalysisResult[] = [];
-      for (const item of items) {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.crossOrigin = "anonymous";
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error(`Failed to load ${item.name}`));
-          el.src = item.url;
-        });
-        imgMapRef.current.set(item.url, img);
-        analyzed.push(await analyzePetPhoto(img, item.name, item.url));
-      }
-      analyzed.sort((a, b) => b.pawpularityScore - a.pawpularityScore);
-      setResults(analyzed);
-      setSelectedIdx(0);
-      if (analyzed[0]) onAnalysisComplete?.(analyzed[0]);
-    } catch (err) {
-      setError(`Demo load failed: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setAnalyzing(false);
-    }
+  const decodeImg = (url: string, name: string): Promise<HTMLImageElement> => {
+    const cached = imgMapRef.current.get(url);
+    if (cached) return Promise.resolve(cached);
+    return new Promise((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = "anonymous";
+      el.onload = () => {
+        imgMapRef.current.set(url, el);
+        resolve(el);
+      };
+      el.onerror = () => reject(new Error(`Failed to load ${name}`));
+      el.src = url;
+    });
   };
 
   const handleFiles = async (fileList: FileList) => {
@@ -118,174 +123,214 @@ export const PhotoCoachTab: React.FC<Props> = ({
       const analyzed: VisionAnalysisResult[] = [];
       for (const file of files) {
         const url = URL.createObjectURL(file);
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.crossOrigin = "anonymous";
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error(`Failed to decode ${file.name}`));
-          el.src = url;
-        });
-        imgMapRef.current.set(url, img);
-        const res = await analyzePetPhoto(img, file.name, url);
-        analyzed.push(res);
+        const img = await decodeImg(url, file.name);
+        analyzed.push(await analyzePetPhoto(img, file.name, url));
       }
-      // Rank by Pawpularity descending (Multi-Photo A/B Cover Ranker!)
       analyzed.sort((a, b) => b.pawpularityScore - a.pawpularityScore);
       setResults(analyzed);
       setSelectedIdx(0);
       if (analyzed[0]) onAnalysisComplete?.(analyzed[0]);
     } catch (err) {
-      setError(
-        `Model inference failed: ${
-          err instanceof Error ? err.message : String(err)
-        }. Ensure ONNX model is in /models/.`
-      );
+      setError(`Model inference failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setAnalyzing(false);
     }
   };
 
+  const runDemoUrls = async (items: { url: string; name: string }[]) => {
+    setError(null);
+    setUnlockedHd(false);
+    setAnalyzing(true);
+    try {
+      const analyzed: VisionAnalysisResult[] = [];
+      for (const item of items) {
+        const img = await decodeImg(item.url, item.name);
+        analyzed.push(await analyzePetPhoto(img, item.name, item.url));
+      }
+      analyzed.sort((a, b) => b.pawpularityScore - a.pawpularityScore);
+      setResults(analyzed);
+      setSelectedIdx(0);
+      if (analyzed[0]) onAnalysisComplete?.(analyzed[0]);
+    } catch (err) {
+      setError(`Demo load failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  // Draw CAM canvas when diagnostics expanded
   useEffect(() => {
     const canvas = camCanvasRef.current;
     if (!canvas || !activeResult || !activeResult.imageUrl) return;
-    const img = imgMapRef.current.get(activeResult.imageUrl);
-    if (!img) return;
+    decodeImg(activeResult.imageUrl, activeResult.fileName || "pet")
+      .then((img) => {
+        const w = 340;
+        const h = 340;
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d")!;
+        ctx.clearRect(0, 0, w, h);
+        const scale = Math.max(w / img.width, h / img.height);
+        const sw = img.width * scale;
+        const sh = img.height * scale;
+        ctx.drawImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh);
 
-    const w = 360;
-    const h = 360;
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d")!;
-    ctx.clearRect(0, 0, w, h);
-
-    const scale = Math.max(w / img.width, h / img.height);
-    const sw = img.width * scale;
-    const sh = img.height * scale;
-    ctx.drawImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh);
-
-    if (showHeatmap && activeResult.camGrid.length > 0) {
-      const gh = activeResult.camGrid.length;
-      const gw = activeResult.camGrid[0].length;
-      const small = document.createElement("canvas");
-      small.width = gw;
-      small.height = gh;
-      const sctx = small.getContext("2d")!;
-      const idata = sctx.createImageData(gw, gh);
-      for (let y = 0; y < gh; y++) {
-        for (let x = 0; x < gw; x++) {
-          const v = activeResult.camGrid[y][x];
-          const idx = (y * gw + x) * 4;
-          idata.data[idx] = Math.round(255 * Math.min(1, v * 1.5));
-          idata.data[idx + 1] = Math.round(255 * Math.max(0, 1 - Math.abs(v - 0.5) * 2));
-          idata.data[idx + 2] = Math.round(255 * Math.max(0, 1 - v * 1.5));
-          idata.data[idx + 3] = Math.round(135 * v);
+        if (showHeatmap && activeResult.camGrid.length > 0) {
+          const gh = activeResult.camGrid.length;
+          const gw = activeResult.camGrid[0].length;
+          const small = document.createElement("canvas");
+          small.width = gw;
+          small.height = gh;
+          const sctx = small.getContext("2d")!;
+          const idata = sctx.createImageData(gw, gh);
+          for (let y = 0; y < gh; y++) {
+            for (let x = 0; x < gw; x++) {
+              const v = activeResult.camGrid[y][x];
+              const idx = (y * gw + x) * 4;
+              idata.data[idx] = Math.round(255 * Math.min(1, v * 1.5));
+              idata.data[idx + 1] = Math.round(255 * Math.max(0, 1 - Math.abs(v - 0.5) * 2));
+              idata.data[idx + 2] = Math.round(255 * Math.max(0, 1 - v * 1.5));
+              idata.data[idx + 3] = Math.round(135 * v);
+            }
+          }
+          sctx.putImageData(idata, 0, 0);
+          ctx.save();
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(small, 0, 0, w, h);
+          ctx.restore();
         }
-      }
-      sctx.putImageData(idata, 0, 0);
-      ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(small, 0, 0, w, h);
-      ctx.restore();
-    }
-  }, [activeResult, showHeatmap]);
+      })
+      .catch(() => {});
+  }, [activeResult, showHeatmap, showDiagnostics]);
 
+  // Draw 1080x1350 HD Instagram/Social Share Impact Card
   useEffect(() => {
     const canvas = cardCanvasRef.current;
-    if (!canvas || !activeResult || !activeResult.imageUrl) return;
-    const img = imgMapRef.current.get(activeResult.imageUrl);
-    if (!img) return;
+    if (!canvas || !activeResult || !activeResult.imageUrl || activeResult.isLikelyNonPet) return;
+    decodeImg(activeResult.imageUrl, activeResult.fileName || "pet")
+      .then((img) => {
+        canvas.width = 1080;
+        canvas.height = 1350;
+        const ctx = canvas.getContext("2d")!;
 
-    canvas.width = 600;
-    canvas.height = 760;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#fffbeb";
-    ctx.fillRect(0, 0, 600, 760);
+        // Warm gradient background
+        const grad = ctx.createLinearGradient(0, 0, 0, 1350);
+        grad.addColorStop(0, "#fffbeb");
+        grad.addColorStop(1, "#fef3c7");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 1080, 1350);
 
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(0, 0, 600, 88);
-    ctx.fillStyle = "#fbbf24";
-    ctx.font = "bold 24px Inter, sans-serif";
-    ctx.fillText("PAWSFORWARD MY • PETFINDER.MY", 28, 42);
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "14px Inter, sans-serif";
-    ctx.fillText("AI-Verified Portrait & Malaysian Rescue Twin Impact Card", 28, 68);
+        // Top dark header
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(0, 0, 1080, 150);
+        ctx.fillStyle = "#fbbf24";
+        ctx.font = "bold 40px Inter, sans-serif";
+        ctx.fillText("PAWSFORWARD MY  ❤  PETFINDER.MY", 52, 74);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "24px Inter, sans-serif";
+        ctx.fillText("Every Pet Can Help a Malaysian Shelter Twin", 52, 118);
 
-    const pw = 544;
-    const ph = 420;
-    const scale = Math.max(pw / img.width, ph / img.height);
-    const sw = img.width * scale;
-    const sh = img.height * scale;
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(28, 108, pw, ph, 16);
-    ctx.clip();
-    ctx.drawImage(img, 28 + (pw - sw) / 2, 108 + (ph - sh) / 2, sw, sh);
-    if (!unlockedHd) {
-      ctx.fillStyle = "rgba(15, 23, 42, 0.38)";
-      ctx.font = "bold 26px Inter, sans-serif";
-      ctx.fillText("PREVIEW • UNLOCK RM 5 FOR SHELTER TWIN", 38, 330);
-    }
-    ctx.restore();
+        // Rounded hero pet photo
+        const pw = 976;
+        const ph = 700;
+        const scale = Math.max(pw / img.width, ph / img.height);
+        const sw = img.width * scale;
+        const sh = img.height * scale;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(52, 188, pw, ph, 28);
+        ctx.clip();
+        ctx.drawImage(img, 52 + (pw - sw) / 2, 188 + (ph - sh) / 2, sw, sh);
+        if (!unlockedHd) {
+          ctx.fillStyle = "rgba(15, 23, 42, 0.42)";
+          ctx.fillRect(52, 480, pw, 92);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 36px Inter, sans-serif";
+          ctx.fillText("PREVIEW • UNLOCK 1080×1350 HD FOR RM 5 (SIMULATED)", 74, 538);
+        }
+        ctx.restore();
 
-    ctx.fillStyle = "#f59e0b";
-    ctx.beginPath();
-    ctx.roundRect(430, 456, 128, 56, 12);
-    ctx.fill();
-    ctx.fillStyle = "#0f172a";
-    ctx.font = "bold 26px Inter, sans-serif";
-    ctx.fillText(`${activeResult.pawpularityScore}`, 456, 492);
-    ctx.font = "bold 12px Inter, sans-serif";
-    ctx.fillText("/ 100", 514, 492);
+        // Twin match pill
+        const twinLabel = displayedTwin
+          ? `${petName || "My Pet"} ❤ ${displayedTwin.id} (${displayedTwin.species}, ${displayedTwin.state})`
+          : `${petName || "My Pet"} • PawsForward Supporter`;
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 42px Inter, sans-serif";
+        ctx.fillText(twinLabel, 52, 962);
 
-    ctx.fillStyle = "#0f172a";
-    ctx.font = "bold 30px Inter, sans-serif";
-    ctx.fillText(petName || "My Pet", 28, 582);
+        ctx.fillStyle = "#334155";
+        ctx.font = "italic 30px Inter, sans-serif";
+        ctx.fillText(`"${cardMessage || "Sending warm meals across Malaysia!"}"`, 52, 1020);
 
-    const twinLine = activeResult.matchedTwin
-      ? `Shelter Twin: ${activeResult.matchedTwin.name} (${activeResult.matchedTwin.state}, ${activeResult.matchedTwin.risk_pct}% >100d risk)`
-      : `Pawpularity: ${activeResult.pawpularityScore}/100`;
-    ctx.fillStyle = "#475569";
-    ctx.font = "15px Inter, sans-serif";
-    ctx.fillText(twinLine, 28, 618);
+        // Impact box
+        ctx.fillStyle = unlockedHd ? "#ecfdf5" : "#ffffff";
+        ctx.strokeStyle = unlockedHd ? "#10b981" : "#cbd5e1";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(52, 1068, 976, 155, 20);
+        ctx.fill();
+        ctx.stroke();
 
-    ctx.fillStyle = "#059669";
-    ctx.font = "bold 16px Inter, sans-serif";
-    ctx.fillText(
-      unlockedHd
-        ? "✓ Verified SHA-256 Ledger: RM 5 funded 2 days kibble for high-risk twin!"
-        : "Unlock HD card for RM 5 (Simulated DuitNow/FPX) → 98.5% to rescues",
-      28,
-      662
-    );
-    ctx.fillStyle = "#64748b";
-    ctx.font = "13px Inter, sans-serif";
-    ctx.fillText(
-      "100% browser Distilled ONNX ($0.00 server cost) • PawsForward MY",
-      28,
-      726
-    );
-  }, [activeResult, petName, unlockedHd]);
+        ctx.fillStyle = "#065f46";
+        ctx.font = "bold 30px Inter, sans-serif";
+        ctx.fillText(
+          unlockedHd
+            ? `✓ Simulated RM 5 Contribution Logged for ${displayedTwin?.id ?? "Rescue Pool"}`
+            : `Support ${displayedTwin?.id ?? "a High-Risk Rescue"} • ${displayedTwin?.risk_pct ?? 50}% >100d Wait Risk`,
+          84,
+          1132
+        );
+        ctx.fillStyle = "#475569";
+        ctx.font = "24px Inter, sans-serif";
+        ctx.fillText(
+          `Est. Care Gap: RM ${displayedTwin?.burden_rm ?? 400} • ${displayedTwin?.need ?? "Food & Vet Care"} • Zero Server AI Cost`,
+          84,
+          1186
+        );
+
+        ctx.fillStyle = "#64748b";
+        ctx.font = "22px Inter, sans-serif";
+        ctx.fillText("pawsforward-my • Historical PetFinder.my case & simulated checkout", 52, 1296);
+      })
+      .catch(() => {});
+  }, [activeResult, displayedTwin, petName, cardMessage, unlockedHd]);
 
   const downloadCard = () => {
     const canvas = cardCanvasRef.current;
     if (!canvas) return;
     const a = document.createElement("a");
-    a.download = `${(petName || "pet").toLowerCase()}-pawsforward-card.png`;
+    a.download = `${(petName || "pet").toLowerCase()}-${displayedTwin?.id?.toLowerCase() || "twin"}-1080x1350.png`;
     a.href = canvas.toDataURL("image/png");
     a.click();
   };
 
+  const twinTargetLabel = displayedTwin
+    ? `${displayedTwin.id} (${displayedTwin.species}, ${displayedTwin.state})`
+    : "High-Risk Malaysian Rescue Pool";
+
+  const milestones = displayedTwin
+    ? [
+        { key: `${displayedTwin.id}-food`, label: "7 Days Kibble", rm: 28, done: !!fundedMilestones[`${displayedTwin.id}-food`] },
+        { key: `${displayedTwin.id}-deworm`, label: "Deworming", rm: 15, done: !!displayedTwin.dewormed_done || !!fundedMilestones[`${displayedTwin.id}-deworm`] },
+        { key: `${displayedTwin.id}-vax`, label: "Vaccination", rm: 45, done: !!displayedTwin.vaccinated_done || !!fundedMilestones[`${displayedTwin.id}-vax`] },
+        { key: `${displayedTwin.id}-sterilize`, label: "Sterilization", rm: displayedTwin.species === "Dog" ? 150 : 90, done: !!displayedTwin.sterilized_done || !!fundedMilestones[`${displayedTwin.id}-sterilize`] },
+      ]
+    : [];
+
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border border-amber-200/80 p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-800 bg-amber-200/70 px-2.5 py-1 rounded-full mb-2">
-            <Zap className="w-3.5 h-3.5" /> {t.hero1Badge}
+      {/* Emotional Consumer-First Hero */}
+      <div className="rounded-3xl bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 border border-amber-200/80 p-6 md:p-8 flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-sm">
+        <div className="space-y-2 max-w-2xl">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 bg-amber-200/70 px-3 py-1 rounded-full">
+            <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" /> {t.hero1Badge}
           </div>
-          <h2 className="text-xl font-bold text-slate-900">{t.hero1Title}</h2>
-          <p className="text-sm text-slate-600 mt-1 max-w-2xl">{t.hero1Desc}</p>
+          <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-900">
+            {t.hero1Title}
+          </h2>
+          <p className="text-sm text-slate-600 leading-relaxed">{t.hero1Desc}</p>
         </div>
-        <label className="shrink-0 cursor-pointer inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold px-5 py-3 rounded-xl shadow-sm transition">
+        <label className="shrink-0 cursor-pointer inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-bold px-6 py-3.5 rounded-2xl shadow-md transition">
           <Upload className="w-4 h-4" />
           {t.uploadBtn}
           <input
@@ -307,15 +352,16 @@ export const PhotoCoachTab: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Upload Dropzone + 1-Click Same-Pet Before/After & OOD Demo */}
       {results.length === 0 && !analyzing && (
-        <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-10 text-center space-y-5">
+        <div className="rounded-3xl border-2 border-dashed border-slate-300 bg-white p-10 text-center space-y-5">
           <label className="block cursor-pointer group">
             <Camera className="w-12 h-12 text-amber-500 mx-auto mb-3 group-hover:scale-105 transition" />
-            <p className="text-base font-semibold text-slate-800">
-              Drop 1 to 4 pet photos here for instant A/B Cover Ranking &amp; Shelter Twin Matching
+            <p className="text-base font-bold text-slate-800">
+              Upload a photo of your pet → Meet their Malaysian Shelter Twin → Help fund a meal
             </p>
-            <p className="text-sm text-slate-500 mt-1">
-              Private (never leaves your browser) • Distilled MobileNetV3-Large ONNX (12.4 MB) + OOD Non-Pet Guard
+            <p className="text-xs text-slate-500 mt-1">
+              Runs 100% privately in your browser • Photos never leave your device • Upload 2+ photos to compare cover shots
             </p>
             <input
               type="file"
@@ -328,18 +374,27 @@ export const PhotoCoachTab: React.FC<Props> = ({
             />
           </label>
           <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-center gap-2.5">
-            <span className="text-xs font-medium text-slate-500">Or 1-Click Judge Demo:</span>
+            <span className="text-xs font-medium text-slate-500">1-Click Demo:</span>
             <button
               type="button"
               onClick={() =>
                 runDemoUrls([
-                  { url: `${import.meta.env.BASE_URL}demo/demo_dog.jpg`, name: "demo_dog.jpg" },
-                  { url: `${import.meta.env.BASE_URL}demo/demo_cat.jpg`, name: "demo_cat.jpg" },
+                  { url: `${import.meta.env.BASE_URL}demo/demo_dog.jpg`, name: "same_dog_sharp.jpg" },
+                  { url: `${import.meta.env.BASE_URL}demo/demo_dog_blurry.jpg`, name: "same_dog_blurry.jpg" },
                 ])
               }
               className="text-xs font-semibold px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 transition"
             >
-              Try 2 Pet Photos (A/B + Shelter Twin)
+              Same-Pet Before/After (Sharp vs Blurry)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runDemoUrls([{ url: `${import.meta.env.BASE_URL}demo/demo_cat.jpg`, name: "demo_cat.jpg" }])
+              }
+              className="text-xs font-semibold px-3.5 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-950 transition"
+            >
+              Try Cat Photo (Find Cat Twin)
             </button>
             <button
               type="button"
@@ -348,7 +403,7 @@ export const PhotoCoachTab: React.FC<Props> = ({
               }
               className="text-xs font-semibold px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-900 transition"
             >
-              Try Non-Pet Chart (OOD Guard Test)
+              Try Non-Pet Chart (OOD Guard)
             </button>
           </div>
         </div>
@@ -357,15 +412,22 @@ export const PhotoCoachTab: React.FC<Props> = ({
       {analyzing && (
         <div className="rounded-2xl bg-white border border-slate-200 p-12 flex flex-col items-center justify-center text-slate-600 gap-3">
           <div className="w-9 h-9 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm font-semibold">Running distilled ONNX model locally in browser...</p>
+          <p className="text-sm font-semibold">Finding your pet&apos;s Malaysian Shelter Twin locally in your browser...</p>
         </div>
       )}
 
-      {/* Multi-Photo A/B Cover Ranker Strip */}
+      {/* Multi-Photo Before/After Cover Comparison */}
       {results.length > 1 && (
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-3 flex items-center gap-1.5">
-            <Award className="w-4 h-4 text-amber-500" /> Multi-Photo A/B Cover Ranker (Ranked Best → Lowest)
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+              <Award className="w-4 h-4 text-amber-500" /> Photo Comparison (Real Model Scores — Ranked Best → Lowest)
+            </span>
+            {results.length >= 2 && (
+              <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                Real Score Gain: +{(results[0].pawpularityScore - results[results.length - 1].pawpularityScore).toFixed(1)} pts
+              </span>
+            )}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {results.map((r, idx) => (
@@ -393,7 +455,7 @@ export const PhotoCoachTab: React.FC<Props> = ({
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs font-bold">
-                  <span className="truncate max-w-[100px] text-slate-700">{r.fileName}</span>
+                  <span className="truncate max-w-[110px] text-slate-700">{r.fileName}</span>
                   <span className="text-amber-700">{r.pawpularityScore}</span>
                 </div>
               </button>
@@ -404,285 +466,260 @@ export const PhotoCoachTab: React.FC<Props> = ({
 
       {activeResult && (
         <>
-          {/* OOD Non-Pet Guard Alert */}
-          {activeResult.isLikelyNonPet && (
-            <div className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-4 flex items-start gap-3">
-              <ShieldAlert className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
-              <div>
-                <h3 className="text-sm font-bold text-rose-900">{t.oodWarningTitle}</h3>
-                <p className="text-xs text-rose-800 mt-0.5">{t.oodWarningDesc}</p>
-                <p className="text-[11px] font-mono text-rose-700 mt-1">
-                  Pet-manifold cosine similarity: {(activeResult.oodScore * 100).toFixed(1)}%
+          {activeResult.isLikelyNonPet ? (
+            <div className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-6 flex items-start gap-4">
+              <ShieldAlert className="w-7 h-7 text-rose-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-rose-900">{t.oodWarningTitle}</h3>
+                <p className="text-sm text-rose-800">{t.oodWarningDesc}</p>
+                <p className="text-xs font-mono text-rose-700">
+                  Trained 960-d backbone cosine similarity to pet manifold: {(activeResult.oodScore * 100).toFixed(1)}%
                 </p>
               </div>
             </div>
-          )}
+          ) : (
+            <>
+              {/* CENTERPIECE: Side-by-Side Shelter Twin Match + Care Journey Milestones */}
+              {displayedTwin && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+                        <Sparkles className="w-4 h-4" /> {t.twinTitle} • {displayedTwin.similarityPct}% Visual Match
+                      </span>
+                      <div className="flex items-center gap-1 text-xs">
+                        <span className="text-slate-400 mr-1">Filter:</span>
+                        {(["All", "Dog", "Cat"] as const).map((sp) => (
+                          <button
+                            key={sp}
+                            type="button"
+                            onClick={() => setTwinSpeciesFilter(sp)}
+                            className={`px-2.5 py-1 rounded-lg font-semibold transition ${
+                              twinSpeciesFilter === sp
+                                ? "bg-slate-900 text-white"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            }`}
+                          >
+                            {sp}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-          {/* Malaysian Shelter Twin Match Banner (with Species Filter + 2x Sponsor Match) */}
-          {displayedTwin && !activeResult.isLikelyNonPet && (
-            <div className="rounded-2xl bg-gradient-to-r from-emerald-900 to-slate-900 text-white p-5 shadow-md flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                    <Sparkles className="w-3.5 h-3.5" /> {t.twinTitle} • {displayedTwin.similarityPct}% Visual Match
-                  </span>
-                  <span className="text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/40 px-2 py-0.5 rounded-full">
-                    2× Brand Sponsor Match Active (Simulated)
-                  </span>
-                </div>
-                <h3 className="text-lg font-extrabold">
-                  Meet {displayedTwin.name} ({displayedTwin.species}, {displayedTwin.age_m}m • {displayedTwin.state})
-                </h3>
-                <p className="text-xs text-slate-300 max-w-2xl">
-                  {displayedTwin.story} — Calibrated &gt;100-day stay risk:{" "}
-                  <strong className="text-amber-300">{displayedTwin.risk_pct}%</strong> • Est. care gap:{" "}
-                  <strong className="text-emerald-300">RM {displayedTwin.burden_rm}</strong> ({displayedTwin.need}).
-                </p>
-                <div className="flex items-center gap-1.5 pt-1 text-[11px]">
-                  <span className="text-slate-400">Twin Species:</span>
-                  {(["All", "Dog", "Cat"] as const).map((sp) => (
-                    <button
-                      key={sp}
-                      type="button"
-                      onClick={() => setTwinSpeciesFilter(sp)}
-                      className={`px-2 py-0.5 rounded-md font-semibold transition ${
-                        twinSpeciesFilter === sp
-                          ? "bg-emerald-500 text-slate-950"
-                          : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                      }`}
-                    >
-                      {sp}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSimulatedDonate?.(
-                      5,
-                      "Shelter Twin 2-Day Kibble (2x Matched)",
-                      `${displayedTwin.name} (${displayedTwin.state})`
-                    )
-                  }
-                  className="bg-amber-400 hover:bg-amber-300 text-slate-900 font-bold text-xs px-4 py-2.5 rounded-xl transition"
-                >
-                  Sponsor Twin RM 5
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSimulatedDonate?.(
-                      15,
-                      "Shelter Twin Deworming (2x Matched)",
-                      `${displayedTwin.name} (${displayedTwin.state})`
-                    )
-                  }
-                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs px-4 py-2.5 rounded-xl transition"
-                >
-                  Sponsor RM 15
-                </button>
-              </div>
-            </div>
-          )}
+                    {/* Side-by-Side Pet & Twin Header */}
+                    <div className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-emerald-50 border border-emerald-200/70">
+                      <img
+                        src={activeResult.imageUrl}
+                        alt="Your Pet"
+                        className="w-20 h-20 rounded-2xl object-cover border-2 border-white shadow"
+                      />
+                      <div className="text-rose-500 font-extrabold text-xl">❤</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-lg font-extrabold text-slate-900">
+                            {displayedTwin.id} ({displayedTwin.species}, {displayedTwin.age_m}m • {displayedTwin.state})
+                          </h3>
+                          <span className="text-[11px] font-bold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-full">
+                            {displayedTwin.risk_pct}% &gt;100d Wait Risk
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1">{displayedTwin.story}</p>
+                        <p className="text-[11px] text-slate-400 mt-1">{t.twinDisclaimer}</p>
+                      </div>
+                    </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left: CAM + FurCard */}
-            <div className="lg:col-span-5 space-y-4">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-                    <Eye className="w-4 h-4 text-amber-600" /> {t.camTitle}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowHeatmap((v) => !v)}
-                    className={`text-xs font-medium px-2.5 py-1 rounded-lg border transition ${
-                      showHeatmap
-                        ? "bg-amber-100 border-amber-300 text-amber-900"
-                        : "bg-slate-100 border-slate-200 text-slate-600"
-                    }`}
-                  >
-                    {showHeatmap ? "Heatmap: ON" : "Heatmap: OFF"}
-                  </button>
-                </div>
-                <div className="flex justify-center bg-slate-100 rounded-xl overflow-hidden">
-                  <canvas ref={camCanvasRef} className="w-full max-w-[360px] h-auto rounded-xl" />
-                </div>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                  <span>
-                    Latency: <strong className="text-slate-700">{activeResult.inferenceMs} ms</strong> ({activeResult.backend})
-                  </span>
-                  <span>
-                    dHash: <code className="bg-slate-100 px-1.5 py-0.5 rounded">{activeResult.dHashHex}</code>
-                  </span>
-                </div>
-              </div>
+                    {/* Care Journey Milestones */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {displayedTwin.id}&apos;s Care Journey Milestones (Est. Gap: RM {displayedTwin.burden_rm})
+                        </h4>
+                        <span className="text-xs text-emerald-700 font-semibold">
+                          {milestones.filter((m) => m.done).length} / {milestones.length} Covered
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {milestones.map((m) => (
+                          <div
+                            key={m.key}
+                            className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${
+                              m.done ? "bg-emerald-50/70 border-emerald-200" : "bg-slate-50 border-slate-200"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              {m.done ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              ) : (
+                                <Circle className="w-4 h-4 text-slate-400 shrink-0" />
+                              )}
+                              <div>
+                                <div className="text-xs font-bold text-slate-800">{m.label}</div>
+                                <div className="text-[11px] text-slate-500">
+                                  {m.done ? "Covered" : `Needs RM ${m.rm}`}
+                                </div>
+                              </div>
+                            </div>
+                            {!m.done && (
+                              <button
+                                type="button"
+                                onClick={() => onFundMilestone(m.key, m.rm, m.label, twinTargetLabel)}
+                                className="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition"
+                              >
+                                Fund RM {m.rm}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
 
-              {!activeResult.isLikelyNonPet && (
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                      <Heart className="w-4 h-4 text-rose-500" /> Shareable Impact Card
-                    </h3>
+                  {/* Right: 1080x1350 HD Social Share Card */}
+                  <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        <Heart className="w-4 h-4 text-rose-500" /> 1080×1350 Social Impact Card
+                      </h3>
+                      <input
+                        type="text"
+                        value={petName}
+                        onChange={(e) => setPetName(e.target.value)}
+                        placeholder="Pet Name"
+                        className="text-xs border border-slate-300 rounded-lg px-2 py-1 w-24"
+                      />
+                    </div>
                     <input
                       type="text"
-                      value={petName}
-                      onChange={(e) => setPetName(e.target.value)}
-                      placeholder="Pet Name"
-                      className="text-xs border border-slate-300 rounded-lg px-2 py-1 w-28"
+                      value={cardMessage}
+                      onChange={(e) => setCardMessage(e.target.value)}
+                      placeholder="Custom blessing message..."
+                      className="w-full text-xs border border-slate-200 rounded-lg px-3 py-1.5"
                     />
-                  </div>
-                  <canvas
-                    ref={cardCanvasRef}
-                    className="w-full rounded-xl border border-slate-200 shadow-inner"
-                  />
-                  <div className="flex gap-2">
+                    <canvas
+                      ref={cardCanvasRef}
+                      className="w-full rounded-2xl border border-slate-200 shadow-inner"
+                    />
                     {!unlockedHd ? (
                       <button
                         type="button"
                         onClick={() => setCheckoutOpen(true)}
-                        className="flex-1 inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold py-2.5 px-4 rounded-xl transition"
+                        className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold py-2.5 px-4 rounded-xl transition"
                       >
-                        <Sparkles className="w-4 h-4" /> Unlock HD Card — RM 5 (Simulated)
+                        <Sparkles className="w-4 h-4" /> Unlock 1080×1350 HD Card — RM 5 (Simulated)
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={downloadCard}
-                        className="flex-1 inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2.5 px-4 rounded-xl transition"
+                        className="w-full inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold py-2.5 px-4 rounded-xl transition"
                       >
-                        <Download className="w-4 h-4" /> Download HD Card PNG
+                        <Download className="w-4 h-4" /> Download 1080×1350 HD PNG
                       </button>
                     )}
-                  </div>
-                  {checkoutOpen && !unlockedHd && (
-                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-2">
-                      <p className="font-semibold text-emerald-900">
-                        Simulated Malaysian Checkout (DuitNow QR / FPX — No Real Charge)
-                      </p>
-                      <p className="text-emerald-800">
-                        RM 5.00 (~$1.10 USD) • FPX fee ~RM 0.08 • AI cost RM 0.00 •{" "}
-                        <strong>RM 4.92 (98.5%) routed to Shelter Twin &amp; logged on SHA-256 ledger</strong>.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUnlockedHd(true);
-                          setCheckoutOpen(false);
-                          onSimulatedDonate?.(
-                            5,
-                            `HD Impact Card (${petName || "Pet"})`,
-                            activeResult.matchedTwin
-                              ? `${activeResult.matchedTwin.name} (${activeResult.matchedTwin.state})`
-                              : "High-Risk Malaysian Rescue Pool"
-                          );
-                        }}
-                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 rounded-lg"
-                      >
-                        Confirm Simulated RM 5 Contribution
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Right: Score + 12 Composition Attributes (suppressed when OOD non-pet image is blocked) */}
-            <div className="lg:col-span-7 space-y-4">
-              {activeResult.isLikelyNonPet ? (
-                <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-2 shadow-sm">
-                  <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
-                  <h3 className="text-base font-bold text-slate-900">
-                    Pawpularity &amp; Fundraising Diagnostics Skipped
-                  </h3>
-                  <p className="text-xs text-slate-600 max-w-md mx-auto">
-                    Because our 128-d ONNX OOD guard flagged this upload as a non-pet image (similarity{" "}
-                    {(activeResult.oodScore * 100).toFixed(1)}%), scoring, Shelter Twin matching, and
-                    Impact Card minting are paused. Upload a real dog or cat photo to continue.
-                  </p>
-                </div>
-              ) : (
-                <>
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
-                <div className="text-center sm:border-r border-slate-200 pr-2">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    {t.predictedPaw}
-                  </div>
-                  <div className="text-5xl font-extrabold text-amber-600 mt-1">
-                    {activeResult.pawpularityScore}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    Dataset avg: 38.0 (std 20.6)
-                  </div>
-                </div>
-                <div className="sm:col-span-2 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                    <span>{t.coachingTitle}</span>
-                    {activeResult.estimatedLiftIfImproved > 0 && (
-                      <span className="text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                        Est. +{activeResult.estimatedLiftIfImproved} pts if improved
-                      </span>
-                    )}
-                  </div>
-                  <ul className="space-y-1.5 text-sm text-slate-700">
-                    {activeResult.coachingTips.map((tip, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        <span>{tip}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 className="text-sm font-bold text-slate-900 mb-3">
-                  {t.attrTitle}
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {activeResult.attributes.map((attr) => {
-                    const pct = Math.round(attr.prob * 100);
-                    return (
-                      <div
-                        key={attr.key}
-                        className={`rounded-xl border p-3 ${
-                          attr.flagged
-                            ? "border-amber-300 bg-amber-50/60"
-                            : "border-slate-200 bg-slate-50/40"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                          <span className="text-slate-800">{attr.label}</span>
-                          <span className={attr.flagged ? "text-amber-700" : "text-slate-600"}>
-                            {pct}%
-                          </span>
-                        </div>
-                        <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${
-                              attr.flagged
-                                ? "bg-amber-500"
-                                : attr.ideal
-                                ? "bg-emerald-500"
-                                : "bg-slate-400"
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        {attr.flagged && (
-                          <p className="text-[11px] text-amber-800 mt-1.5">{attr.tip}</p>
-                        )}
+                    {checkoutOpen && !unlockedHd && (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-2">
+                        <p className="font-semibold text-emerald-900">
+                          Simulated Checkout for {twinTargetLabel} (No Real Charge)
+                        </p>
+                        <p className="text-emerald-800">
+                          RM 5.00 (~$1.10 USD) • FPX rail ~1.5% • Server AI inference: RM 0.00 •{" "}
+                          <strong>RM 4.93 recorded on session SHA-256 ledger for {displayedTwin.id}</strong>.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUnlockedHd(true);
+                            setCheckoutOpen(false);
+                            // FIXED P0 BUG: Always uses displayedTwin (matches what the user sees!)
+                            onSimulatedDonate?.(5, `HD 1080×1350 Card (${petName || "Pet"})`, twinTargetLabel);
+                          }}
+                          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 rounded-lg"
+                        >
+                          Confirm Simulated RM 5 for {displayedTwin.id}
+                        </button>
                       </div>
-                    );
-                  })}
+                    )}
+                  </div>
                 </div>
-              </div>
-                </>
               )}
-            </div>
-          </div>
+
+              {/* Collapsible Technical AI Photo Coach & CAM Diagnostics (keeps consumer view clean!) */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowDiagnostics((v) => !v)}
+                  className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50 transition"
+                >
+                  <div className="flex items-center gap-3">
+                    <Eye className="w-5 h-5 text-amber-600" />
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">
+                        AI Photo Coach &amp; Technical Diagnostics (Score: {activeResult.pawpularityScore}/100 • {activeResult.inferenceMs} ms local)
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        Expand to inspect visual attention map (CAM), 12 composition attributes, and reshoot coaching
+                      </div>
+                    </div>
+                  </div>
+                  {showDiagnostics ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
+                </button>
+
+                {showDiagnostics && (
+                  <div className="p-5 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <div className="lg:col-span-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-700">{t.camTitle}</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowHeatmap((v) => !v)}
+                          className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900"
+                        >
+                          {showHeatmap ? "Heatmap: ON" : "Heatmap: OFF"}
+                        </button>
+                      </div>
+                      <canvas ref={camCanvasRef} className="w-full max-w-[340px] mx-auto rounded-xl border border-slate-200" />
+                      <div className="text-[11px] text-slate-500 flex justify-between">
+                        <span>{activeResult.backend} ({activeResult.inferenceMs} ms)</span>
+                        <code>dHash: {activeResult.dHashHex}</code>
+                      </div>
+                    </div>
+                    <div className="lg:col-span-7 space-y-4">
+                      <div className="rounded-xl bg-slate-50 p-4 space-y-2">
+                        <div className="text-xs font-bold text-slate-700">{t.coachingTitle}</div>
+                        <ul className="space-y-1.5 text-xs text-slate-700">
+                          {activeResult.coachingTips.map((tip, i) => (
+                            <li key={i} className="flex items-start gap-2">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span>{tip}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {activeResult.attributes.map((attr) => {
+                          const pct = Math.round(attr.prob * 100);
+                          return (
+                            <div key={attr.key} className="rounded-xl border border-slate-200 p-2.5">
+                              <div className="flex justify-between text-[11px] font-semibold mb-1">
+                                <span className="truncate">{attr.label}</span>
+                                <span>{pct}%</span>
+                              </div>
+                              <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${attr.flagged ? "bg-amber-500" : "bg-emerald-500"}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

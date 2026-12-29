@@ -1,88 +1,82 @@
-# PawsForward MY: Zero-Server-Cost Client-Side AI Fundraising & Fair Rescue Allocation for PetFinder.my
+# PawsForward MY: Every Pet Can Help a Shelter Twin
+*Browser-Based AI for Personalized Fundraising and Need-Aware Animal Rescue*
 
-- **Live Public App (Zero-Cost Static CDN)**: https://shang627.github.io/pawsforward-my/
+- **Live Public App**: https://shang627.github.io/pawsforward-my/
 - **Live PetFinder.my Drop-In Widget (`?embed=1`)**: https://shang627.github.io/pawsforward-my/?embed=1&name=Kopi&risk=53&burden=570
 - **Public Reproducible Kaggle Notebook**: https://www.kaggle.com/code/shang627/pawsforward-my-zero-cost-multimodal-ai-fundraising
 - **Open-Source Repository (MIT / Apache 2.0)**: https://github.com/Shang627/pawsforward-my
 
-## 1. Problem & Real-World Pain Points
-Since 2008, PetFinder.my has supported 28,000+ Malaysian rescuers and shelters across 230,000+ animal listings. Yet adoption is only half of rescue: our audit of 14,993 historical PetFinder.my listings shows that **28.0% of animals remain unadopted after 100 days**, accumulating daily kibble, deworming, vaccination, and sterilization costs that push solo rescuers into vet debt and strain PetFinder.my's non-profit infrastructure.
+---
 
-Two structural bottlenecks limit digital fundraising today:
-1. **Donor Fatigue & Popularity Bias**: Static *"Donate Now"* buttons rarely drive repeat giving, and organic donations flow disproportionately to young, photogenic pets—leaving zero-photo listings (**62.5%** >100-day stay rate vs. 24.5% with ≥3 photos), adult pets (**43.3%** vs. 18.5% for puppies/kittens), and injured animals (**35.9%**) chronically underfunded.
-2. **Unsustainable Cloud AI Costs**: Calling paid LLM or Vision APIs on every user interaction often costs more in cloud bills than the micro-donations raised.
+## 1. The Problem: Why Static Donate Buttons Fail Malaysian Rescues
+Since 2008, PetFinder.my has supported 28,000+ Malaysian rescuers and shelters across 230,000+ listings. Yet adoption is only half of rescue: across 14,993 historical PetFinder.my listings, **28.0% of animals remain unadopted after 100 days**, leaving solo rescuers with mounting kibble, deworming, vaccination, and sterilization bills.
 
-**PawsForward MY** resolves both bottlenecks with a **bilingual (English / Bahasa Melayu), 100% client-side AI fundraising platform and drop-in PetFinder.my widget** that turns everyday pet-owner moments into recurring micro-donations—at **$0.00 monthly server inference cost**.
+Two structural gaps hold back digital fundraising:
+1. **Donor Fatigue & Attention Skew**: Passive *"Donate Now"* buttons rarely inspire repeat giving, and organic attention favors young, photogenic pets—leaving zero-photo listings (**62.5%** >100-day stay rate vs. 24.5% with ≥3 photos), adult pets (**43.3%** vs. 18.5% for puppies/kittens), and injured animals (**35.9%**) chronically underfunded.
+2. **Prohibitive Cloud AI Bills**: Paid Vision/LLM API pipelines can cost small shelters more per month than micro-donations raise.
+
+**PawsForward MY** turns a pet owner's everyday photo into an emotional bond with a **Malaysian Shelter Twin** who needs help—running **100% of AI inference locally in the user's browser** (**Zero Server-Side AI Inference Cost**).
 
 ---
 
-## 2. System Architecture & Differentiated Product Loops
-PawsForward MY works both as a standalone web studio for pet owners and as an embeddable widget for PetFinder.my listing pages:
+## 2. Product Design: Built for Pet Lovers & PetFinder.my
+PawsForward MY works as a bilingual (**English / Bahasa Melayu**) standalone web app and a 1-line `<iframe>` embeddable widget (`?embed=1`) for PetFinder.my listings:
 
-1. **AI Photo Coach, Multi-Photo A/B Cover Ranker & Malaysian Shelter Twin Studio**
-   - Pet owners and rescuers upload **1 to 4 brand-new photos** directly in the browser (images never leave the device).
-   - A single distilled **ONNX Runtime Web** model (`12.43 MB`, cached once by CDN) outputs four signals simultaneously:
-     1. **Pawpularity Score (1–100)** and **Multi-Photo A/B Cover Ranking** (automatically highlighting the #1 cover photo).
-     2. **12 Photo-Composition Diagnostics** (Eyes, Face, Focus, Near, Blur, Occlusion, Collage, Info, etc.) with actionable reshoot coaching.
-     3. **7×7 Spatial Attention Map (CAM)** showing where the network focuses.
-     4. **128-d Visual Embedding** powering **OOD non-pet spam rejection** AND **Malaysian Shelter Twin Matching**—pairing a user's pet with a visually similar high-risk Malaysian shelter pet waiting >100 days to build emotional connection rather than blind giving.
-   - **Monetization Loop**: Photo coaching and A/B ranking are free; pet owners unlock an **HD watermark-free Impact Card** for **RM 5 (~$1.10 USD)** or sponsor their Shelter Twin's milestones (**RM 5 = 2 days kibble**, **RM 15 = deworming**) via simulated Malaysian **DuitNow QR / FPX** or card.
+1. **Emotional Centerpiece — Find Your Pet's Shelter Twin & Fund Concrete Milestones**
+   - Pet owners upload 1–4 photos (private; images never leave the browser). Our browser vision model matches them via **trained 960-d backbone cosine similarity** to one of **16 real anonymized historical PetFinder.my high-risk rescue cases** (8 Dogs, 8 Cats—each tied to its exact `PetID`, species, age, Malaysian state, calibrated >100-day stay risk, RM care burden, and exact cover-photo embedding; clearly labeled as historical cases & simulated donations).
+   - Instead of abstract charity, donors see **Care Journey Milestones** (`7 Days Kibble RM 28`, `Deworming RM 15`, `Vaccination RM 45`, `Sterilization RM 90/150`) and can unlock a **1080×1350 social-ready Impact Card** for a simulated **RM 5 (~$1.10 USD)** via Malaysian FPX / DuitNow QR.
+   - Technical ML diagnostics (Photo Engagement Score, 12 composition attributes, CAM heatmap, and same-pet Before/After comparison) sit cleanly in an expandable **AI Photo Coach** panel so casual pet owners aren't overwhelmed by jargon.
 
-2. **V3 Multimodal Bilingual Stay-Risk Estimator & Live `?embed=1` PetFinder.my Widget**
-   - Rescuers enter any new pet profile (English or Bahasa Melayu) with **zero external APIs**, automatically fused with Tab 1's live ONNX cover-photo Pawpularity score.
-   - A **165.1 KB pure-JavaScript LightGBM V3 + Bilingual TF-IDF + Isotonic Calibration model** runs in `<1 ms` locally to predict calibrated `P(Unadopted > 100 days)`, estimated Malaysian **RM care burden**, and an **Urgency Score (0–100)**.
-   - Includes a real standalone **`?embed=1` widget URL** and one-click `<iframe>` embed snippet for PetFinder.my listing pages, backed by an **Auto-Rollover Guarantee** and **2× Brand Sponsor Matching**.
+2. **Rescuer Stay-Risk Estimator & Embeddable PetFinder.my Widget**
+   - Rescuers enter a new listing (English or Bahasa Melayu) and get calibrated `P(Unadopted > 100 days)` + Malaysian RM care-burden estimates in `<1 ms` locally, automatically linked to Tab 1's live browser vision score.
+   - Includes a live **`?embed=1`** widget and one-click `<iframe>` snippet for PetFinder.my listing pages.
 
-3. **Dual-Layer Anti-Fraud, Tamper-Evident SHA-256 Ledger & Fair Fund Allocation**
-   - **Layer 1 (64-bit dHash)** catches exact duplicates; **Layer 2 (128-d ONNX Embedding Cosine Similarity)** catches cropped/rotated stolen photos that evade naive perceptual hashing; **Layer 3 (OOD Guard)** rejects non-pet screenshots/spam; **Layer 4 (Velocity Cap)** routes high-burst rescuers to review and enforces a **5% per-rescuer pool cap**.
-   - **Browser-Native SHA-256 Hash-Chain Ledger**: Every simulated micro-donation is cryptographically chained via Web Crypto `SHA-256` with one-click integrity verification, giving donors transparent accountability without blockchain gas fees.
-
-*Simulated Hooks*: DuitNow QR, FPX, Stripe checkout flows, and sponsor ledgers are clearly labeled as simulated. No live PetFinder.my endpoints are scraped and no raw PetFinder datasets are redistributed.
+3. **Live Interactive Fund-Allocation Simulator & Safeguards**
+   - Reviewers can adjust **Total Budget**, **Risk Exponent (α)**, **Per-Rescuer Cap %**, and toggle an **Adversarial Spam Rescuer (+25 high-risk listings)** directly on 200 real anonymized listings in the browser.
+   - Includes dual-layer duplicate blocking (`64-bit dHash` + trained `960-d` backbone embedding), OOD non-pet spam rejection, and a browser session **SHA-256 hash-chain ledger** (prototype demonstration; server-signed DB in pilot).
 
 ---
 
-## 3. Data Science Rigor, Ablations & Error Analysis
-All models are trained end-to-end in our attached public Kaggle Notebook using only **commercially permissive** weights (`Apache 2.0 / MIT`) and starter datasets:
+## 3. Data Science Rigor: Strict Nested CV, Cross-Dataset Proof & Ablations
+Every metric below comes from our single-source-of-truth validation pipeline (`metrics_truth.json`), using only commercially permissive (`Apache 2.0 / MIT`) weights and starter datasets:
 
 ### Model 1: Knowledge-Distilled Multi-Task Vision Coach (`ConvNeXt-Tiny` → `MobileNetV3-Large`)
-- **Leakage-Free CV**: 5-fold `StratifiedGroupKFold` grouped by image `pHash` across 9,912 Pawpularity photos (preventing 22 exact photo duplicates from leaking across folds).
-- **Teacher → Student Distillation**:
-  - Mean-Predictor Baseline: `RMSE = 20.5910`
-  - V1 `MobileNetV3-Large` (no distillation): `OOF RMSE = 19.0542`, 12-attr Mean `AUC = 0.8021`
-  - **`ConvNeXt-Tiny` Teacher (`Apache 2.0`)**: 5-fold `OOF RMSE = 18.4142`, 12-attr Mean `AUC = 0.8948`
-  - **V2 Distilled `MobileNetV3-Large` Browser Student**: 5-fold **`OOF RMSE = 18.4897`** (best fold **`17.9062`**, recovering 99.6% of teacher accuracy at 5× smaller size!) and **12-attr Mean `AUC = 0.8964`**!
-- **Quantization Ablation (Honest Engineering Trade-off)**: Dynamic INT8 quantization shrank the ONNX graph from `12.43 MB` to `3.33 MB`, but depthwise-separable HardSwish quantization introduced `6.50` MAE drift on continuous Pawpularity regression. We therefore deploy the **lossless FP32 ONNX graph (`12.43 MB`, max parity diff `3.8e-6`)**, cached once by the browser CDN at `$0.00` recurring cost.
-- **Adversarial Security Benchmarks** (250 real photos with 15% adversarial crops + 120 synthetic non-pet OOD images, evaluated on our exact deployed FP32 ONNX graph):
-  - **Cropped-Duplicate Recall@1%FPR**: **100.0%** via our 128-d ONNX Embedding (`ROC-AUC = 1.0000`) vs. `97.6%` for 64-bit dHash.
-  - **OOD Non-Pet Rejection**: **`ROC-AUC = 0.9962`** (real pet median cosine `0.610` vs. non-pet `0.134`).
+- **Leakage-Free CV**: 5-fold `StratifiedGroupKFold` grouped by `pHash` across 9,912 Pawpularity photos (isolating 22 exact duplicates).
+- **Distillation Progression**: Mean Baseline `RMSE = 20.5910` → V1 `MobileNetV3-Large` `19.0542` → `ConvNeXt-Tiny` Teacher `18.4142` (12-attr AUC `0.8948`) → **Distilled `MobileNetV3-Large` Browser Student `OOF RMSE = 18.4897`** (Fold 0 `17.9062`) and **12-Attr Mean `ROC-AUC = 0.8964`**.
+- **Honest Quantization Ablation**: Dynamic INT8 quantization shrank ONNX from `11.93 MB` to `3.33 MB` but introduced `6.50` MAE regression drift on depthwise convolutions; we therefore deploy the **lossless FP32 ONNX graph (`11.93 MB`, parity `1.14e-5`)** outputting trained `960-d` L2-normalized backbone features directly (avoiding untrained random projection layers).
+- **Held-Out 50/50 Security Benchmarks** (thresholds fit on 50% calibration set, evaluated on 50% held-out test set): **Cropped-Duplicate Recall@1%FPR = `100.0%`** (`AUC = 1.0000`) and **Synthetic Non-Pet OOD Rejection `AUC = 1.0000`** (threshold `0.3193`; note real-world non-pet photos are more diverse than synthetic charts/noise).
 
-### Model 2: V3 Zero-API Multimodal Bilingual Stay-Risk Engine (Cross-Dataset Fusion)
-- **Cross-Dataset Empirical Proof**: Scoring all **14,652** real Adoption Prediction cover photos with our own zero-API browser ONNX model reveals that bottom-25% Pawpularity covers (`≤ 33.0`) suffer a **`37.57%`** >100-day unadopted rate vs. only **`15.74%`** for top-25% covers (`≥ 43.5`)—a **`21.83` percentage-point (2.38×)** risk gap!
-- **Leakage Proof**: Across 14,993 listings (5,595 rescuers), naive random 5-fold CV inflates LightGBM AUC to `0.8006`—an artificial **`+0.0306` rescuer-style leakage**. All reported results use strict **5-fold `StratifiedGroupKFold(RescuerID)`** (verified zero overlap).
-- **Zero-API Multimodal Ablation** (bilingual EN/BM TF-IDF + OOF smoothed Breed/State TE + our browser ONNX vision features, zero Google Vision/NL APIs):
-  - `LightGBM Tabular + Bilingual TF-IDF Only`: `AUC = 0.7578`, `LogLoss = 0.5044`
-  - **Deployable LightGBM V3 Multimodal (`165.1 KB` pure JS)**: **`AUC = 0.7700`** (**`+0.0122` pure multimodal lift**; `vis_pawpularity` ranks **#2** overall in gain right behind `Age`!), `Brier = 0.1634`, `LogLoss = 0.4957`, Calibrated `ECE = 0.0075`
-  - `XGBoost V3 Multimodal` (`AUC = 0.7714`) and **`CatBoost V3 Multimodal` (`AUC = 0.7754`, `LogLoss = 0.4913`)** confirm strong cross-model consistency.
+### Cross-Dataset Observational Evidence (14,652 Real Cover Photos)
+Scoring all **14,652** real Adoption Prediction cover photos with our browser ONNX model (zero external APIs) reveals a strong observational correlation: bottom-25% Pawpularity covers (`≤ 33.0`) experience a **`37.57%`** >100-day unadopted rate vs. **`15.74%`** for top-25% covers (`≥ 43.5`)—a **21.83 percentage-point** gap. *(Note: observational correlation, not yet a causal randomized trial.)*
 
-### Model 3: Constrained Fund-Allocation Simulation (RM 10,000 across 1,000 Real Listings)
-| Allocation Strategy | Budget to True Unadopted (>100d) | Budget to Seniors (36m+) | Budget to Injured | Max Single-Rescuer Share |
-| :--- | :---: | :---: | :---: | :---: |
-| Status Quo (Popularity-Driven) | 25.10% | 5.68% | 2.04% | 3.36% |
-| Uniform Split | 28.80% | 9.10% | 3.00% | 3.10% |
-| **PawsForward AI V3 Optimizer (5% Cap)** | **52.73% (+110.1%)** | **13.45% (2.37×)** | **4.18% (2.05×)** | **1.53% (-54.5%)** |
+### Model 2: Strict Nested `GroupKFold(RescuerID)` Stay-Risk Engine
+All supervised encoders (smoothed Breed/State target encoding, bilingual TF-IDF risk score) are fit strictly inside inner folds of each outer training fold (zero leakage into outer validation):
+- `LightGBM Tabular + Bilingual TF-IDF Only`: `AUC = 0.7592`, `LogLoss = 0.5034`, `ECE = 0.0100`
+- **`LightGBM V4 Multimodal JS (165.1 KB)`**: **`AUC = 0.7724`** (**`+0.0132` multimodal gain**), `Brier = 0.1628`, `LogLoss = 0.4938`, **`ECE = 0.0058`**
+- `XGBoost V4 Multimodal`: `AUC = 0.7728`, `ECE = 0.0055` · `CatBoost V4 Multimodal`: **`AUC = 0.7746`**, `LogLoss = 0.4911`
 
----
+### Model 3: 1,000-Trial Bootstrap Fund Allocation & Adversarial 5%-Cap Stress Test
+Across **1,000 random draws** of 1,000 real listings (RM 10,000 budget per draw):
+| Allocation Policy | Budget to True >100d Unadopted (Mean & 90% CI) | Need-Weighted Gini |
+| :--- | :---: | :---: |
+| Simulated Popularity Baseline | 24.03% (`21.79–26.33%`) | 0.3174 |
+| Uniform Split (Primary Control) | 28.02% (`25.70–30.30%`) | 0.2507 |
+| Risk-Only Weighting | 43.31% (`40.01–46.35%`) | 0.4276 |
+| **PawsForward Full Algorithm** | **49.76% (`45.83–53.46%`) — +21.74 pp vs Uniform** | **0.5338** |
 
-## 4. Operating Cost & Unit Economics (Per 1,000 Active Monthly Users)
-With 100% browser-side inference and static edge hosting (Cloudflare Pages / Vercel free tier):
-- **Monthly Hosting + AI Inference Cost / 1,000 MAU**: **$0.00 USD**.
-- **Monte Carlo 10,000-Trial Sensitivity** (conversion 2%–9%, avg RM 5–20 via Malaysia FPX/DuitNow 1.5% rail):
-  - **Median Monthly Net Funds to Animals**: **RM 540 (~$121 USD)** per 1,000 MAU (**98.5% net margin**).
-  - **10th–90th Percentile Range**: **RM 260 – RM 1,080** net per 1,000 MAU, with zero API burn at any traffic spike.
+*Fairness Trade-Off*: Targeting high-risk animals intentionally concentrates funds (raising need-weighted Gini from `0.25` to `0.53`), which the **α** slider lets shelters tune. Under an **adversarial stress test** (one spam rescuer injecting 80 high-risk listings), our **5% per-rescuer cap** cuts spam capture from **`25.0%` → `5.0%`**, protecting **RM 2,000** per RM 10k pool.
 
 ---
 
-## 5. Limitations, Maintenance & Open-Source Reproducibility
-- **Limitations**: Pawpularity reflects historical click patterns with a ceiling cap at 100; AdoptionSpeed reflects historical Malaysian shelter dynamics and should be periodically recalibrated; WASM vision inference takes ~60–180 ms on older mobile phones.
-- **Maintainability**: Retraining requires running one public Kaggle Notebook on fresh CSV/photo exports and replacing two static files (`pawsforward_vision_fp32.onnx` and `adoption_risk_browser_model.json`).
-- **License**: All ML and web source code is open-sourced under **MIT / Apache 2.0**; documentation under **CC BY 4.0**.
+## 4. Transparent 3-Stage Cost & Viability Analysis (Per 1,000 MAU)
+- **Zero Server-Side AI Inference Cost (`$0.00/mo`)** at every scale (100% browser ONNX + JS LightGBM).
+- **Stage 1 (Prototype — Live Now)**: `$0.00/mo` static GitHub Pages CDN + simulated checkout.
+- **Stage 2 (Shelter Pilot, 1k–5k MAU)**: `$0–$5/mo` (Cloudflare Workers + D1 server-signed ledger + rescuer ID verification + ~1.5% Malaysian FPX/DuitNow rail).
+- **Stage 3 (Full PetFinder.my Production, 50k+ MAU)**: `~$20–$50/mo` managed DB + payout reconciliation & human abuse review.
+- **Illustrative Sensitivity (10,000 Monte Carlo trials, 2%–9% conversion, RM 5–20)**: Median **RM 579 (~$130 USD)** net/month per 1,000 MAU. *(Next step for pilot: run a 30–100 pet-owner A/B/C willingness-to-pay study to replace illustrative conversion assumptions with empirical donor behavior.)*
+
+---
+
+## 5. Limitations & Open-Source Maintainability
+- **Limitations**: Conversion assumptions are illustrative pending real donor A/B testing; browser session SHA-256 ledger is a prototype demo requiring server-side persistence in pilot; cross-dataset photo-adoption lift is observational; cold-start ONNX load takes ~1–3s before warm inference drops to ~35–70 ms.
+- **License**: All code under **MIT / Apache 2.0**; documentation under **CC BY 4.0**.

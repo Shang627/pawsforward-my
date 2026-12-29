@@ -26,6 +26,10 @@ export interface ShelterTwinProfile {
   state: string;
   risk_pct: number;
   burden_rm: number;
+  historical_unadopted_100d?: boolean;
+  vaccinated_done?: boolean;
+  dewormed_done?: boolean;
+  sterilized_done?: boolean;
   need: string;
   story: string;
   embedding: number[];

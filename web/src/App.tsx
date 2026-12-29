@@ -35,7 +35,7 @@ function EmbeddedWidgetMode() {
         </div>
         <p className="text-xs text-slate-700">
           <strong>{name}</strong> has a <strong>{risk}%</strong> calibrated risk of waiting &gt;100 days
-          (est. care gap <strong>RM {burden}</strong>). Sponsor a milestone (Auto-Rollover guaranteed):
+          (est. care gap <strong>RM {burden}</strong>). Sponsor a milestone (Prototype Embed):
         </p>
         <div className="grid grid-cols-3 gap-2">
           {[
@@ -68,8 +68,16 @@ export default function App() {
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("embed") === "1") {
     return <EmbeddedWidgetMode />;
   }
+
   const [lang, setLang] = useState<Lang>("en");
   const [activeTab, setActiveTab] = useState<TabId>("photo");
+
+  // Lifted state so switching tabs NEVER loses uploaded photos, unlocked card, or funded milestones!
+  const [photoResults, setPhotoResults] = useState<VisionAnalysisResult[]>([]);
+  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
+  const [unlockedHd, setUnlockedHd] = useState(false);
+  const [fundedMilestones, setFundedMilestones] = useState<Record<string, boolean>>({});
+
   const [latestDHash, setLatestDHash] = useState<string | undefined>(undefined);
   const [latestEmbedding, setLatestEmbedding] = useState<number[] | undefined>(undefined);
   const [latestVision, setLatestVision] = useState<VisionAnalysisResult | null>(null);
@@ -83,24 +91,18 @@ export default function App() {
 
   const t = COPY[lang];
 
-  // Seed genesis blocks strictly once (StrictMode-safe) & pre-warm ONNX session in background
   useEffect(() => {
     loadPawpularitySession().catch(() => {});
     if (initStartedRef.current) return;
     initStartedRef.current = true;
     appendQueueRef.current = appendQueueRef.current.then(async () => {
-      const b1 = await createLedgerEntry(null, "HD Impact Card Unlock", "Kopi (Selangor)", 5);
-      const b2 = await createLedgerEntry(b1, "Shelter Twin Deworming", "Oyen (Penang)", 15);
-      ledgerRef.current = [b1, b2];
-      setLedger([b1, b2]);
+      const b1 = await createLedgerEntry(null, "Genesis Simulated Seed", "Historical PetFinder.my Pool", 5);
+      ledgerRef.current = [b1];
+      setLedger([b1]);
     });
   }, []);
 
-  const handleSimulatedDonate = (
-    amountRm: number,
-    donorAction: string,
-    targetPet: string
-  ) => {
+  const handleSimulatedDonate = (amountRm: number, donorAction: string, targetPet: string) => {
     setPoolTotalRm((prev) => prev + amountRm);
     setRecentTx(`+RM ${amountRm} (${donorAction} → ${targetPet})`);
     appendQueueRef.current = appendQueueRef.current.then(async () => {
@@ -113,6 +115,11 @@ export default function App() {
     });
   };
 
+  const handleFundMilestone = (key: string, amountRm: number, label: string, targetPet: string) => {
+    setFundedMilestones((prev) => ({ ...prev, [key]: true }));
+    handleSimulatedDonate(amountRm, `Milestone: ${label}`, targetPet);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-20">
@@ -122,9 +129,7 @@ export default function App() {
               <PawPrint className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-base font-extrabold tracking-tight leading-tight">
-                {t.brand}
-              </h1>
+              <h1 className="text-base font-extrabold tracking-tight leading-tight">{t.brand}</h1>
               <p className="text-[11px] text-slate-400">{t.tagline}</p>
             </div>
           </div>
@@ -175,7 +180,7 @@ export default function App() {
 
       {recentTx && (
         <div className="bg-emerald-600 text-white text-xs text-center py-1.5 px-4 font-medium">
-          SHA-256 Ledger Appended: {recentTx} — Auto-Rollover Enabled (Simulated, no real charge).
+          Session SHA-256 Ledger Appended: {recentTx} (Simulated — no real charge).
         </div>
       )}
 
@@ -183,6 +188,14 @@ export default function App() {
         {activeTab === "photo" && (
           <PhotoCoachTab
             lang={lang}
+            results={photoResults}
+            setResults={setPhotoResults}
+            selectedIdx={selectedPhotoIdx}
+            setSelectedIdx={setSelectedPhotoIdx}
+            unlockedHd={unlockedHd}
+            setUnlockedHd={setUnlockedHd}
+            fundedMilestones={fundedMilestones}
+            onFundMilestone={handleFundMilestone}
             onAnalysisComplete={(res) => {
               setLatestDHash(res.dHashHex);
               setLatestEmbedding(res.embedding);
