@@ -1,5 +1,10 @@
 # PawsForward MY: Zero-Server-Cost Client-Side AI Fundraising & Fair Rescue Allocation for PetFinder.my
 
+- **Live Public App (Zero-Cost Static CDN)**: https://shang627.github.io/pawsforward-my/
+- **Live PetFinder.my Drop-In Widget (`?embed=1`)**: https://shang627.github.io/pawsforward-my/?embed=1&name=Kopi&risk=53&burden=570
+- **Public Reproducible Kaggle Notebook**: https://www.kaggle.com/code/shang627/pawsforward-my-zero-cost-multimodal-ai-fundraising
+- **Open-Source Repository (MIT / Apache 2.0)**: https://github.com/Shang627/pawsforward-my
+
 ## 1. Problem & Real-World Pain Points
 Since 2008, PetFinder.my has supported 28,000+ Malaysian rescuers and shelters across 230,000+ animal listings. Yet adoption is only half of rescue: our audit of 14,993 historical PetFinder.my listings shows that **28.0% of animals remain unadopted after 100 days**, accumulating daily kibble, deworming, vaccination, and sterilization costs that push solo rescuers into vet debt and strain PetFinder.my's non-profit infrastructure.
 
