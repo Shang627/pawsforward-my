@@ -21,10 +21,12 @@ export const PAW_ATTRIBUTES = [
 export interface ShelterTwinProfile {
   id: string;
   name: string;
+  photo_rel?: string;
   species: string;
   age_m: number;
   state: string;
   risk_pct: number;
+  risk_tier?: string;
   burden_rm: number;
   historical_unadopted_100d?: boolean;
   vaccinated_done?: boolean;

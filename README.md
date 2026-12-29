@@ -1,32 +1,25 @@
-# PawsForward MY — Zero-Server-Cost Multimodal AI Fundraising for PetFinder.my
+# PawsForward MY: Every Pet Can Help a Shelter Twin
 
-Open-source, bilingual (**English / Bahasa Melayu**), 100% browser-side AI fundraising platform & embeddable PetFinder.my widget built for the **PetFinder.my - AI Fur Good** Kaggle Hackathon.
+*Browser-Based AI for Personalized Fundraising and Need-Aware Animal Rescue* — built for the **PetFinder.my - AI Fur Good** Kaggle Hackathon.
 
-## Verified V3 Highlights
-- **Model 1 — Distilled Multi-Task Vision Coach (`ConvNeXt-Tiny` → `MobileNetV3-Large` ONNX, `12.4 MB`)**:
-  - 5-Fold `StratifiedGroupKFold(pHash)` (22 exact photo duplicates isolated): **`OOF RMSE = 18.49`** (vs `20.59` baseline; Fold 0 `17.91`), **12-Attribute Mean `ROC-AUC = 0.896`**, plus 7×7 spatial attention map (CAM) and 128-d normalized visual embedding.
-  - Runs locally in the browser via ONNX Runtime Web in **34–55 ms** at **`$0.00/mo` server cost**.
-- **Cross-Dataset Empirical Proof (`14,652` Real PetFinder.my Adoption Cover Photos)**:
-  - Bottom-25% Vision Pawpularity (`≤ 33.0`): **`37.57%`** >100-day unadopted rate vs. Top-25% (`≥ 43.5`): **`15.74%`** (**-21.83 percentage points / 2.38× risk gap**).
-- **Model 2 — Zero-API V3 Multimodal Bilingual Stay-Risk Engine (`165.1 KB` Pure JS)**:
-  - Strict 5-Fold `StratifiedGroupKFold(RescuerID)` (exposing `+0.031` naive random-split leakage): **`LightGBM V3 Multimodal AUC = 0.7700`** (`+0.0122` lift over tabular+TF-IDF only `0.7578`), **`CatBoost V3 AUC = 0.7754`**, Isotonic Calibration `ECE = 0.0075`.
-- **Model 3 — Dual-Layer Anti-Fraud, SHA-256 Ledger & Fair Fund Allocation**:
-  - 128-d ONNX Embedding cropped-duplicate recall **`100.0%`** (`ROC-AUC = 1.0000`), OOD non-pet rejection **`AUC = 0.9962`**, browser Web Crypto `SHA-256` hash-chain ledger, and constrained RM 10,000 allocation routing **`52.73%`** to truly >100-day unadopted pets (**+110.1%** over 25.1% popularity-driven status quo) with **`1.53%`** max single-rescuer share.
+- **Live Public App (GitHub Pages)**: https://shang627.github.io/pawsforward-my/
+- **Live PetFinder.my Drop-In Widget (`?embed=1`)**: https://shang627.github.io/pawsforward-my/?embed=1&name=Kopi&risk=53&burden=570
+- **A/B/C Experiment Links**: `?group=A` (Control Donate) · `?group=B` (Photo Coach + Card) · `?group=C` (Full Shelter Twin + Milestones)
+- **Public Reproducible Kaggle Notebook**: https://www.kaggle.com/code/shang627/pawsforward-my-zero-cost-multimodal-ai-fundraising
 
-## Quick Local Run & Static Deployment
-```bash
-cd web
-npm install
-npm run dev
-```
-- **Live Embed Widget Mode**: `/?embed=1&name=Kopi&risk=53&burden=570`
-- **Deploy Free on Vercel / Cloudflare Pages**: Set Root Directory = `web`, Build Command = `npm run build`, Output Directory = `dist`.
-
-## Repository Layout
-- `web/` — Production React + TypeScript + Tailwind + ONNX Runtime Web app (with `web/public/models/` pre-exported)
-- `ml/` — End-to-end training, distillation, cross-dataset multimodal fusion, and security benchmark scripts
-- `notebooks/pawsforward_my_end_to_end.ipynb` — Self-contained runnable Kaggle Notebook
-- `docs/` — 1,500-word Kaggle Writeup, 3-min demo video script, and diagnostic figures
+## Verified V5 Competition Metrics (`metrics_truth.json`)
+- **Model 1 — Distilled Multi-Task Vision Coach (`ConvNeXt-Tiny` → `MobileNetV3-Large` ONNX, `11.93 MB`, `960-d` trained backbone)**:
+  - 5-Fold `StratifiedGroupKFold(pHash)`: **`OOF RMSE = 18.49`** (vs `20.59` baseline; Fold 0 `17.91`), **12-Attribute Mean `ROC-AUC = 0.8964`**, plus 7×7 CAM heatmap.
+  - Held-out 50/50 split security: **Cropped-Duplicate Recall@1%FPR = `100.0%`** (`AUC = 1.0000`), **Synthetic OOD Rejection `AUC = 1.0000`** (`threshold = 0.3193`).
+- **Cross-Dataset Observational Evidence (`14,652` Real Adoption Cover Photos)**:
+  - Bottom-25% Pawpularity (`≤ 33.0`): **`37.57%`** >100-day stay rate vs. Top-25% (`≥ 43.5`): **`15.74%`** (**21.83 pp** observational correlation).
+- **Model 2 — Strict Nested `GroupKFold(RescuerID)` Multimodal Stay-Risk (`253.6 KB` Pure JS, OOF-Trained Raw LightGBM)**:
+  - No outer-fold early stopping; no in-sample target-encoding leakage; **0** extreme `0%/100%` isotonic step artifacts.
+  - Tabular + Bilingual TF-IDF Only: `AUC = 0.7581` → **V5 Multimodal Raw LightGBM (Deployed)**: **`AUC = 0.7703`**, `Brier = 0.1636`, `LogLoss = 0.4959`, **`ECE = 0.0074`** (`CatBoost V5`: **`AUC = 0.7733`**, `ECE = 0.0061`).
+- **Model 3 — 1,000-Trial Repeated Subsampling Allocation & Fairness Base-Floor ($\lambda$)**:
+  - Uniform Split: **`28.02%`** (5th–95th: `25.70–30.30%`, Gini `0.2423`) → **PawsForward Full (`λ=0`)**: **`48.21%`** (`44.39–51.63%`, **+20.19 pp**, injured-pet share **`+24.1%`** vs risk-only `4.10% → 5.09%`) → **Balanced Floor (`λ=0.30`)**: **`42.15%`** while cutting Gini **`0.4977 → 0.3339` (-32.9%)**.
+  - Adversarial 5%-Cap Stress Test (80 spam high-risk listings): throttles spam share **`25.0% → 5.0%`**.
+- **Zero Server-Side AI Inference Cost (`$0.00/mo`)**: Transparent 3-stage cost table (*Prototype `$0/mo`* · *Pilot `$0–$5/mo`* · *Production `~$20–$50/mo`*).
 
 ## License
 Code licensed under [MIT License](./LICENSE); documentation under CC BY 4.0.

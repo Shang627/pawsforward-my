@@ -76,13 +76,21 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
   const [simSample, setSimSample] = useState<SimListing[]>([]);
   const [budgetRm, setBudgetRm] = useState(10000);
   const [riskExponent, setRiskExponent] = useState(1.5);
+  const [floorLambdaPct, setFloorLambdaPct] = useState(0);
   const [capPct, setCapPct] = useState(5);
   const [injectSpamRescuer, setInjectSpamRescuer] = useState(false);
+  const [dupCosineThresh, setDupCosineThresh] = useState(0.6096);
 
   useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}models/allocation_sim_sample.json`)
       .then((r) => (r.ok ? r.json() : []))
       .then((rows) => setSimSample(rows))
+      .catch(() => {});
+    fetch(`${import.meta.env.BASE_URL}models/shelter_twins_and_ood.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => {
+        if (b?.duplicate_cosine_threshold) setDupCosineThresh(b.duplicate_cosine_threshold);
+      })
       .catch(() => {});
   }, []);
 
@@ -90,7 +98,7 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
     if (simSample.length === 0) return null;
     const rows: SimListing[] = [...simSample];
     if (injectSpamRescuer) {
-      // Inject 25 adversarial high-risk listings under ONE spam rescuer to prove 5% cap live!
+      // Inject 25 adversarial high-risk listings under ONE spam rescuer (y: 0 so spam NEVER inflates true rescue impact!)
       for (let i = 0; i < 25; i++) {
         rows.push({
           id: `SPAM-${i + 1}`,
@@ -100,7 +108,7 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
           inj: 1,
           p: 0.72,
           b: 650,
-          y: 1,
+          y: 0,
           pw: 0.5,
         });
       }
@@ -113,7 +121,8 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
 
     const rawW = rows.map((r) => Math.pow(Math.max(r.p, 0.01), riskExponent) * Math.sqrt(Math.max(r.b, 1)));
     const wSum = rawW.reduce((a, b) => a + b, 0);
-    const allocAiUncapped = rawW.map((w) => (budgetRm * w) / wSum);
+    const lam = floorLambdaPct / 100;
+    const allocAiUncapped = rawW.map((w) => lam * (budgetRm / n) + (1 - lam) * ((budgetRm * w) / wSum));
 
     // Apply per-rescuer cap iteratively
     const allocAi = [...allocAiUncapped];
@@ -169,12 +178,12 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
       aiCapped: summarize(allocAi),
       nListings: n,
     };
-  }, [simSample, budgetRm, riskExponent, capPct, injectSpamRescuer]);
+  }, [simSample, budgetRm, riskExponent, floorLambdaPct, capPct, injectSpamRescuer]);
 
   const runFraudTest = () => {
     const hashToUse = candidateHash.trim() || "1234567890abcdef";
     const embToUse = useLatestEmb ? latestEmbedding : undefined;
-    const v = evaluateAntiFraud(hashToUse, embToUse, rescuerId, velocity24h, registry);
+    const v = evaluateAntiFraud(hashToUse, embToUse, rescuerId, velocity24h, registry, dupCosineThresh);
     setVerdict(v);
     if (v.status !== "BLOCKED_DUPLICATE") {
       setRegistry((prev) => [
@@ -218,7 +227,7 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
           </label>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
           <div>
             <label className="block font-semibold text-slate-700 mb-1">
               Total Pool Budget: <strong>RM {budgetRm.toLocaleString()}</strong>
@@ -249,7 +258,21 @@ export const AntiFraudImpactTab: React.FC<Props> = ({
           </div>
           <div>
             <label className="block font-semibold text-slate-700 mb-1">
-              Per-Rescuer Anti-Abuse Cap: <strong>{capPct}%</strong> (RM {((budgetRm * capPct) / 100).toFixed(0)})
+              Base Safety Floor (λ): <strong>{floorLambdaPct}%</strong>
+            </label>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={floorLambdaPct}
+              onChange={(e) => setFloorLambdaPct(Number(e.target.value))}
+              className="w-full accent-emerald-600"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Per-Rescuer Cap: <strong>{capPct}%</strong> (RM {((budgetRm * capPct) / 100).toFixed(0)})
             </label>
             <input
               type="range"

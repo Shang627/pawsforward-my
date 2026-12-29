@@ -9,7 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { COPY, Lang } from "./i18n";
-import { PhotoCoachTab } from "./components/PhotoCoachTab";
+import { CardUnlock, PhotoCoachTab } from "./components/PhotoCoachTab";
 import { RescueRiskTab } from "./components/RescueRiskTab";
 import { AntiFraudImpactTab } from "./components/AntiFraudImpactTab";
 import { UserStudyModal } from "./components/UserStudyModal";
@@ -74,17 +74,32 @@ export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const [activeTab, setActiveTab] = useState<TabId>("photo");
 
-  // Lifted state so switching tabs NEVER loses uploaded photos, filter, unlocked card, or funded milestones!
+  // Lifted state so switching tabs NEVER loses uploaded photos, filter, unlocked cards, or funded milestones!
   const [photoResults, setPhotoResults] = useState<VisionAnalysisResult[]>([]);
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
-  const [unlockedHd, setUnlockedHd] = useState(false);
+  const [unlockedCards, setUnlockedCards] = useState<Record<string, CardUnlock>>({});
   const [twinSpeciesFilter, setTwinSpeciesFilter] = useState<"All" | "Dog" | "Cat">("All");
   const [fundedMilestones, setFundedMilestones] = useState<Record<string, boolean>>({});
   const [studyOpen, setStudyOpen] = useState(false);
   const [sessionDonatedRm, setSessionDonatedRm] = useState(0);
+  const [usedOwnPhoto, setUsedOwnPhoto] = useState(false);
+  const [usedDemoPhoto, setUsedDemoPhoto] = useState(false);
   const [studyGroup] = useState<"A" | "B" | "C">(() => {
-    const p = new URLSearchParams(window.location.search).get("group")?.toUpperCase();
-    if (p === "A" || p === "B" || p === "C") return p;
+    const params = new URLSearchParams(window.location.search);
+    const p = params.get("group")?.toUpperCase();
+    if (p === "A" || p === "B" || p === "C") {
+      try { localStorage.setItem("pf_study_group", p); } catch {}
+      return p;
+    }
+    if (params.get("experiment") === "1") {
+      try {
+        const saved = localStorage.getItem("pf_study_group");
+        if (saved === "A" || saved === "B" || saved === "C") return saved;
+        const pick = (["A", "C"] as const)[Math.floor(Math.random() * 2)];
+        localStorage.setItem("pf_study_group", pick);
+        return pick;
+      } catch {}
+    }
     return "C";
   });
 
@@ -129,6 +144,28 @@ export default function App() {
   const handleFundMilestone = (key: string, amountRm: number, label: string, targetPet: string) => {
     setFundedMilestones((prev) => ({ ...prev, [key]: true }));
     handleSimulatedDonate(amountRm, `Milestone: ${label}`, targetPet);
+  };
+
+  const handleUnlockCard = (
+    unlockKey: string,
+    photoId: string,
+    twinId: string,
+    amountRm: number,
+    donorAction: string,
+    targetPet: string
+  ) => {
+    const txId = `TX-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    setUnlockedCards((prev) => ({
+      ...prev,
+      [unlockKey]: {
+        transactionId: txId,
+        photoId,
+        twinId,
+        amountRm,
+        createdAt: new Date().toISOString(),
+      },
+    }));
+    handleSimulatedDonate(amountRm, `${donorAction} [${txId}]`, targetPet);
   };
 
   return (
@@ -207,16 +244,21 @@ export default function App() {
         {activeTab === "photo" && (
           <PhotoCoachTab
             lang={lang}
+            studyGroup={studyGroup}
             results={photoResults}
             setResults={setPhotoResults}
             selectedIdx={selectedPhotoIdx}
             setSelectedIdx={setSelectedPhotoIdx}
-            unlockedHd={unlockedHd}
-            setUnlockedHd={setUnlockedHd}
+            unlockedCards={unlockedCards}
+            onUnlockCard={handleUnlockCard}
             twinSpeciesFilter={twinSpeciesFilter}
             setTwinSpeciesFilter={setTwinSpeciesFilter}
             fundedMilestones={fundedMilestones}
             onFundMilestone={handleFundMilestone}
+            onPhotoSourceUsed={(src) => {
+              if (src === "own") setUsedOwnPhoto(true);
+              else setUsedDemoPhoto(true);
+            }}
             onAnalysisComplete={(res) => {
               setLatestDHash(res.dHashHex);
               setLatestEmbedding(res.embedding);
@@ -249,8 +291,10 @@ export default function App() {
       <UserStudyModal
         open={studyOpen}
         onClose={() => setStudyOpen(false)}
+        lang={lang}
         studyGroup={studyGroup}
-        hasUploadedPhoto={photoResults.length > 0}
+        usedOwnPhoto={usedOwnPhoto}
+        usedDemoPhoto={usedDemoPhoto}
         sessionDonatedRm={sessionDonatedRm}
       />
     </div>

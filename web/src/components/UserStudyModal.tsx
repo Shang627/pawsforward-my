@@ -1,12 +1,16 @@
 import React, { useState } from "react";
 import { CheckCircle2, ClipboardCheck, Copy, Download, X } from "lucide-react";
+import { Lang } from "../i18n";
 
 export interface StudyResponse {
   id: string;
   timestamp: string;
+  lang: Lang;
   group: "A" | "B" | "C";
-  uploadedPhoto: boolean;
+  usedOwnPhoto: boolean;
+  usedDemoPhoto: boolean;
   simulatedDonateRm: number;
+  completedSimulatedPayment: boolean;
   wouldPay: "yes" | "maybe" | "no";
   maxWtpRm: number;
   wouldShare: boolean;
@@ -17,12 +21,14 @@ export interface StudyResponse {
 interface Props {
   open: boolean;
   onClose: () => void;
+  lang: Lang;
   studyGroup: "A" | "B" | "C";
-  hasUploadedPhoto: boolean;
+  usedOwnPhoto: boolean;
+  usedDemoPhoto: boolean;
   sessionDonatedRm: number;
 }
 
-const STORAGE_KEY = "pawsforward_wtp_study_v1";
+const STORAGE_KEY = "pawsforward_wtp_study_v2";
 
 export function loadSavedResponses(): StudyResponse[] {
   try {
@@ -36,30 +42,44 @@ export function loadSavedResponses(): StudyResponse[] {
 export const UserStudyModal: React.FC<Props> = ({
   open,
   onClose,
+  lang,
   studyGroup,
-  hasUploadedPhoto,
+  usedOwnPhoto,
+  usedDemoPhoto,
   sessionDonatedRm,
 }) => {
-  const [wouldPay, setWouldPay] = useState<"yes" | "maybe" | "no">("yes");
-  const [maxWtpRm, setMaxWtpRm] = useState<number>(10);
-  const [wouldShare, setWouldShare] = useState<boolean>(true);
-  const [wouldReturn, setWouldReturn] = useState<boolean>(true);
+  // Strictly NO pre-selected default answers (prevents response bias!)
+  const [wouldPay, setWouldPay] = useState<"yes" | "maybe" | "no" | null>(null);
+  const [maxWtpRm, setMaxWtpRm] = useState<number | null>(null);
+  const [wouldShare, setWouldShare] = useState<boolean | null>(null);
+  const [wouldReturn, setWouldReturn] = useState<boolean | null>(null);
   const [feedback, setFeedback] = useState("");
   const [submitted, setSubmitted] = useState<StudyResponse | null>(null);
   const [copied, setCopied] = useState(false);
 
   if (!open) return null;
 
+  const isMs = lang === "ms";
+  const canSubmit =
+    wouldPay !== null &&
+    (wouldPay === "no" || maxWtpRm !== null) &&
+    wouldShare !== null &&
+    wouldReturn !== null;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canSubmit || !wouldPay || wouldShare === null || wouldReturn === null) return;
     const entry: StudyResponse = {
       id: `U-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
       timestamp: new Date().toISOString(),
+      lang,
       group: studyGroup,
-      uploadedPhoto: hasUploadedPhoto,
+      usedOwnPhoto,
+      usedDemoPhoto,
       simulatedDonateRm: sessionDonatedRm,
+      completedSimulatedPayment: sessionDonatedRm > 0,
       wouldPay,
-      maxWtpRm: wouldPay === "no" ? 0 : maxWtpRm,
+      maxWtpRm: wouldPay === "no" ? 0 : (maxWtpRm ?? 0),
       wouldShare,
       wouldReturn,
       feedback: feedback.trim().slice(0, 240),
@@ -71,10 +91,11 @@ export const UserStudyModal: React.FC<Props> = ({
 
   const exportCsv = () => {
     const rows = loadSavedResponses();
-    const header = "id,timestamp,group,uploadedPhoto,simulatedDonateRm,wouldPay,maxWtpRm,wouldShare,wouldReturn,feedback";
+    const header =
+      "id,timestamp,lang,group,usedOwnPhoto,usedDemoPhoto,simulatedDonateRm,completedSimulatedPayment,wouldPay,maxWtpRm,wouldShare,wouldReturn,feedback";
     const lines = rows.map(
       (r) =>
-        `${r.id},${r.timestamp},${r.group},${r.uploadedPhoto},${r.simulatedDonateRm},${r.wouldPay},${r.maxWtpRm},${r.wouldShare},${r.wouldReturn},"${(r.feedback || "").replace(/"/g, '""')}"`
+        `${r.id},${r.timestamp},${r.lang},${r.group},${r.usedOwnPhoto},${r.usedDemoPhoto},${r.simulatedDonateRm},${r.completedSimulatedPayment},${r.wouldPay},${r.maxWtpRm},${r.wouldShare},${r.wouldReturn},"${(r.feedback || "").replace(/"/g, '""')}"`
     );
     const blob = new Blob([[header, ...lines].join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
@@ -89,20 +110,18 @@ export const UserStudyModal: React.FC<Props> = ({
         <div className="flex items-start justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
-              Exploratory User Study • Group {studyGroup}
+              {isMs ? `Kajian Pengguna • Kumpulan ${studyGroup}` : `Exploratory User Study • Group ${studyGroup}`}
             </span>
             <h3 className="text-lg font-extrabold text-slate-900 mt-1.5">
-              30-Second Pet Owner Feedback
+              {isMs ? "Maklum Balas 30 Saat (Tanpa Nama)" : "30-Second Anonymous Feedback"}
             </h3>
             <p className="text-xs text-slate-500">
-              Anonymous research for PetFinder.my AI Fur Good (no personal data collected).
+              {isMs
+                ? "Semua soalan tiada pilihan lalai — sila pilih jawapan jujur anda."
+                : "No pre-selected defaults — please select your honest answers."}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
-          >
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -111,18 +130,23 @@ export const UserStudyModal: React.FC<Props> = ({
           <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
             <div>
               <label className="block font-bold text-slate-800 mb-1.5">
-                1. Would you realistically pay RM 5–15 to help your pet&apos;s Shelter Twin or unlock the HD card?
+                {isMs
+                  ? "1. Adakah anda sanggup menderma RM 5–15 melalui pengalaman ini?"
+                  : "1. Would you realistically donate RM 5–15 through this experience?"}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { v: "yes" as const, l: "Yes, likely" },
-                  { v: "maybe" as const, l: "Maybe" },
-                  { v: "no" as const, l: "No" },
+                  { v: "yes" as const, l: isMs ? "Ya" : "Yes, likely" },
+                  { v: "maybe" as const, l: isMs ? "Mungkin" : "Maybe" },
+                  { v: "no" as const, l: isMs ? "Tidak" : "No" },
                 ].map((opt) => (
                   <button
                     key={opt.v}
                     type="button"
-                    onClick={() => setWouldPay(opt.v)}
+                    onClick={() => {
+                      setWouldPay(opt.v);
+                      if (opt.v === "no") setMaxWtpRm(0);
+                    }}
                     className={`py-2 rounded-xl font-semibold border transition ${
                       wouldPay === opt.v
                         ? "bg-emerald-600 text-white border-emerald-600"
@@ -135,13 +159,13 @@ export const UserStudyModal: React.FC<Props> = ({
               </div>
             </div>
 
-            {wouldPay !== "no" && (
+            {wouldPay !== null && wouldPay !== "no" && (
               <div>
                 <label className="block font-bold text-slate-800 mb-1">
-                  2. Comfortable micro-donation amount: <strong>RM {maxWtpRm}</strong> (~${(maxWtpRm / 4.45).toFixed(2)} USD)
+                  {isMs ? "2. Jumlah derma mikro yang selesa (RM):" : "2. Comfortable micro-donation amount (RM):"}
                 </label>
                 <div className="flex gap-1.5">
-                  {[5, 10, 15, 25, 50].map((amt) => (
+                  {[0, 5, 10, 15, 25].map((amt) => (
                     <button
                       key={amt}
                       type="button"
@@ -159,45 +183,74 @@ export const UserStudyModal: React.FC<Props> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={wouldShare}
-                  onChange={(e) => setWouldShare(e.target.checked)}
-                  className="accent-emerald-600"
-                />
-                Would share card on social media
-              </label>
-              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={wouldReturn}
-                  onChange={(e) => setWouldReturn(e.target.checked)}
-                  className="accent-emerald-600"
-                />
-                Would use again / check twin updates
-              </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <div className="font-bold text-slate-800 mb-1">
+                  {isMs ? "3. Kongsi di media sosial?" : "3. Share on social media?"}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[true, false].map((val) => (
+                    <button
+                      key={String(val)}
+                      type="button"
+                      onClick={() => setWouldShare(val)}
+                      className={`py-1.5 rounded-lg font-semibold border ${
+                        wouldShare === val
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-slate-50 text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {val ? (isMs ? "Ya" : "Yes") : (isMs ? "Tidak" : "No")}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="font-bold text-slate-800 mb-1">
+                  {isMs ? "4. Guna lagi nanti?" : "4. Use again later?"}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[true, false].map((val) => (
+                    <button
+                      key={String(val)}
+                      type="button"
+                      onClick={() => setWouldReturn(val)}
+                      className={`py-1.5 rounded-lg font-semibold border ${
+                        wouldReturn === val
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-slate-50 text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {val ? (isMs ? "Ya" : "Yes") : (isMs ? "Tidak" : "No")}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div>
               <label className="block font-bold text-slate-800 mb-1">
-                3. One thing that would make you trust or donate more (optional):
+                {isMs ? "5. Cadangan tambahan (pilihan):" : "5. Optional feedback:"}
               </label>
               <input
                 type="text"
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
-                placeholder="e.g., vet receipt proof, monthly update photo..."
+                placeholder={isMs ? "cth. resit klinik vet..." : "e.g., vet receipt proof..."}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl transition"
+              disabled={!canSubmit}
+              className={`w-full font-bold py-2.5 rounded-xl transition ${
+                canSubmit
+                  ? "bg-slate-900 hover:bg-slate-800 text-white"
+                  : "bg-slate-200 text-slate-400 cursor-not-allowed"
+              }`}
             >
-              Submit Anonymous Response
+              {isMs ? "Hantar Jawapan Tanpa Nama" : "Submit Anonymous Response"}
             </button>
           </form>
         ) : (
@@ -205,9 +258,9 @@ export const UserStudyModal: React.FC<Props> = ({
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-emerald-900 flex items-start gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <div>
-                <div className="font-bold">Thank you! Response {submitted.id} recorded locally.</div>
+                <div className="font-bold">Thank you! Response {submitted.id} recorded.</div>
                 <p className="text-emerald-800 mt-0.5">
-                  Copy your anonymous 1-line JSON below and send it back to the study organizer (or export CSV).
+                  Copy the 1-line anonymous JSON below and send it back to the study organizer.
                 </p>
               </div>
             </div>
