@@ -84,7 +84,7 @@ let cachedModel: AdoptionBrowserModel | null = null;
 
 export async function loadAdoptionModel(): Promise<AdoptionBrowserModel> {
   if (cachedModel) return cachedModel;
-  const res = await fetch("/models/adoption_risk_browser_model.json");
+  const res = await fetch(`${import.meta.env.BASE_URL}models/adoption_risk_browser_model.json`);
   if (!res.ok) throw new Error(`Failed to load adoption risk model: ${res.status}`);
   cachedModel = (await res.json()) as AdoptionBrowserModel;
   return cachedModel;

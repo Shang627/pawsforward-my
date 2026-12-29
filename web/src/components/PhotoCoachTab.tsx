@@ -333,8 +333,8 @@ export const PhotoCoachTab: React.FC<Props> = ({
               type="button"
               onClick={() =>
                 runDemoUrls([
-                  { url: "/demo/demo_dog.jpg", name: "demo_dog.jpg" },
-                  { url: "/demo/demo_cat.jpg", name: "demo_cat.jpg" },
+                  { url: `${import.meta.env.BASE_URL}demo/demo_dog.jpg`, name: "demo_dog.jpg" },
+                  { url: `${import.meta.env.BASE_URL}demo/demo_cat.jpg`, name: "demo_cat.jpg" },
                 ])
               }
               className="text-xs font-semibold px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 transition"
@@ -344,7 +344,7 @@ export const PhotoCoachTab: React.FC<Props> = ({
             <button
               type="button"
               onClick={() =>
-                runDemoUrls([{ url: "/demo/demo_non_pet.png", name: "demo_non_pet.png" }])
+                runDemoUrls([{ url: `${import.meta.env.BASE_URL}demo/demo_non_pet.png`, name: "demo_non_pet.png" }])
               }
               className="text-xs font-semibold px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-900 transition"
             >

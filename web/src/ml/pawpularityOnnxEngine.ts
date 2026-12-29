@@ -68,7 +68,7 @@ let activeBackend = "onnxruntime-web (WASM)";
 
 export async function loadTwinsAndOodBundle(): Promise<TwinsAndOodBundle | null> {
   if (!bundlePromise) {
-    bundlePromise = fetch("/models/shelter_twins_and_ood.json")
+    bundlePromise = fetch(`${import.meta.env.BASE_URL}models/shelter_twins_and_ood.json`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
   }
@@ -80,9 +80,10 @@ export async function loadPawpularitySession(): Promise<ort.InferenceSession> {
     ort.env.wasm.numThreads = 1;
     sessionPromise = (async () => {
       // Prefer V2 lossless distilled FP32 ONNX (12.4 MB, 0 accuracy drift vs PyTorch; INT8 showed 6.5 MAE drift on depthwise convs)
+      const base = import.meta.env.BASE_URL;
       const candidates = [
-        "/models/pawsforward_vision_fp32.onnx",
-        "/models/pawsforward_vision_int8.onnx",
+        `${base}models/pawsforward_vision_fp32.onnx`,
+        `${base}models/pawsforward_vision_int8.onnx`,
       ];
       for (const path of candidates) {
         try {

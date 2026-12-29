@@ -427,8 +427,8 @@ export const RescueRiskTab: React.FC<Props> = ({ lang, latestVision, onSimulated
                   <button
                     type="button"
                     onClick={() => {
-                      const origin = window.location.origin;
-                      const iframeCode = `<iframe src="${origin}/?embed=1&name=${encodeURIComponent(input.name || "Kopi")}&risk=${Math.round(pred.calibratedProbability * 100)}&burden=${pred.totalEstimatedBurdenRm}" width="100%" height="260" style="border:0;border-radius:16px;"></iframe>`;
+                      const baseHref = window.location.href.split("?")[0];
+                      const iframeCode = `<iframe src="${baseHref}?embed=1&name=${encodeURIComponent(input.name || "Kopi")}&risk=${Math.round(pred.calibratedProbability * 100)}&burden=${pred.totalEstimatedBurdenRm}" width="100%" height="260" style="border:0;border-radius:16px;"></iframe>`;
                       navigator.clipboard?.writeText(iframeCode);
                       setCopiedEmbed(true);
                       setTimeout(() => setCopiedEmbed(false), 2500);
@@ -439,7 +439,7 @@ export const RescueRiskTab: React.FC<Props> = ({ lang, latestVision, onSimulated
                     {copiedEmbed ? "Copied 1-Line PetFinder.my <iframe>!" : "Copy 1-Line PetFinder.my <iframe>"}
                   </button>
                   <a
-                    href={`/?embed=1&name=${encodeURIComponent(input.name || "Kopi")}&risk=${Math.round(pred.calibratedProbability * 100)}&burden=${pred.totalEstimatedBurdenRm}`}
+                    href={`?embed=1&name=${encodeURIComponent(input.name || "Kopi")}&risk=${Math.round(pred.calibratedProbability * 100)}&burden=${pred.totalEstimatedBurdenRm}`}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
