@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
   Camera,
+  ClipboardList,
   Globe,
   Heart,
   PawPrint,
@@ -11,6 +12,7 @@ import { COPY, Lang } from "./i18n";
 import { PhotoCoachTab } from "./components/PhotoCoachTab";
 import { RescueRiskTab } from "./components/RescueRiskTab";
 import { AntiFraudImpactTab } from "./components/AntiFraudImpactTab";
+import { UserStudyModal } from "./components/UserStudyModal";
 import { createLedgerEntry, LedgerEntry } from "./ml/hashChainLedger";
 import { loadPawpularitySession, VisionAnalysisResult } from "./ml/pawpularityOnnxEngine";
 
@@ -72,11 +74,19 @@ export default function App() {
   const [lang, setLang] = useState<Lang>("en");
   const [activeTab, setActiveTab] = useState<TabId>("photo");
 
-  // Lifted state so switching tabs NEVER loses uploaded photos, unlocked card, or funded milestones!
+  // Lifted state so switching tabs NEVER loses uploaded photos, filter, unlocked card, or funded milestones!
   const [photoResults, setPhotoResults] = useState<VisionAnalysisResult[]>([]);
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
   const [unlockedHd, setUnlockedHd] = useState(false);
+  const [twinSpeciesFilter, setTwinSpeciesFilter] = useState<"All" | "Dog" | "Cat">("All");
   const [fundedMilestones, setFundedMilestones] = useState<Record<string, boolean>>({});
+  const [studyOpen, setStudyOpen] = useState(false);
+  const [sessionDonatedRm, setSessionDonatedRm] = useState(0);
+  const [studyGroup] = useState<"A" | "B" | "C">(() => {
+    const p = new URLSearchParams(window.location.search).get("group")?.toUpperCase();
+    if (p === "A" || p === "B" || p === "C") return p;
+    return "C";
+  });
 
   const [latestDHash, setLatestDHash] = useState<string | undefined>(undefined);
   const [latestEmbedding, setLatestEmbedding] = useState<number[] | undefined>(undefined);
@@ -104,6 +114,7 @@ export default function App() {
 
   const handleSimulatedDonate = (amountRm: number, donorAction: string, targetPet: string) => {
     setPoolTotalRm((prev) => prev + amountRm);
+    setSessionDonatedRm((prev) => prev + amountRm);
     setRecentTx(`+RM ${amountRm} (${donorAction} → ${targetPet})`);
     appendQueueRef.current = appendQueueRef.current.then(async () => {
       const cur = ledgerRef.current;
@@ -134,14 +145,22 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setStudyOpen(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 px-3 py-1.5 rounded-xl transition"
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              Study Survey (30s)
+            </button>
             <button
               type="button"
               onClick={() => setLang((l) => (l === "en" ? "ms" : "en"))}
               className="inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3 py-1.5 rounded-xl transition"
             >
               <Globe className="w-3.5 h-3.5 text-amber-400" />
-              {lang === "en" ? "EN / Bahasa Melayu" : "Bahasa Melayu / EN"}
+              {lang === "en" ? "EN / BM" : "BM / EN"}
             </button>
             <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/30 px-3 py-1.5 text-xs flex items-center gap-2">
               <Heart className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400" />
@@ -194,6 +213,8 @@ export default function App() {
             setSelectedIdx={setSelectedPhotoIdx}
             unlockedHd={unlockedHd}
             setUnlockedHd={setUnlockedHd}
+            twinSpeciesFilter={twinSpeciesFilter}
+            setTwinSpeciesFilter={setTwinSpeciesFilter}
             fundedMilestones={fundedMilestones}
             onFundMilestone={handleFundMilestone}
             onAnalysisComplete={(res) => {
@@ -224,6 +245,14 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white py-4 px-4 text-center text-xs text-slate-500">
         {t.footerText}
       </footer>
+
+      <UserStudyModal
+        open={studyOpen}
+        onClose={() => setStudyOpen(false)}
+        studyGroup={studyGroup}
+        hasUploadedPhoto={photoResults.length > 0}
+        sessionDonatedRm={sessionDonatedRm}
+      />
     </div>
   );
 }

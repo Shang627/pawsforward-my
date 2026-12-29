@@ -31,6 +31,8 @@ interface Props {
   setSelectedIdx: React.Dispatch<React.SetStateAction<number>>;
   unlockedHd: boolean;
   setUnlockedHd: React.Dispatch<React.SetStateAction<boolean>>;
+  twinSpeciesFilter: "All" | "Dog" | "Cat";
+  setTwinSpeciesFilter: React.Dispatch<React.SetStateAction<"All" | "Dog" | "Cat">>;
   fundedMilestones: Record<string, boolean>;
   onFundMilestone: (milestoneKey: string, amountRm: number, label: string, targetPet: string) => void;
   onAnalysisComplete?: (result: VisionAnalysisResult) => void;
@@ -45,6 +47,8 @@ export const PhotoCoachTab: React.FC<Props> = ({
   setSelectedIdx,
   unlockedHd,
   setUnlockedHd,
+  twinSpeciesFilter,
+  setTwinSpeciesFilter,
   fundedMilestones,
   onFundMilestone,
   onAnalysisComplete,
@@ -58,7 +62,6 @@ export const PhotoCoachTab: React.FC<Props> = ({
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [twinSpeciesFilter, setTwinSpeciesFilter] = useState<"All" | "Dog" | "Cat">("All");
   const [allTwins, setAllTwins] = useState<ShelterTwinProfile[]>([]);
 
   const imgMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
