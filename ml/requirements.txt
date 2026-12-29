@@ -1,0 +1,25 @@
+# Core ML & Data Science
+numpy>=1.26
+pandas>=2.2
+scikit-learn>=1.5
+scipy>=1.13
+lightgbm>=4.5
+xgboost>=2.1
+catboost>=1.2
+optuna>=4.0
+
+# Vision & ONNX Export (Commercial-friendly backbones via timm)
+timm>=1.0
+albumentations>=1.4
+Pillow>=10.4
+imagehash>=4.3
+onnx>=1.17
+onnxruntime>=1.20
+onnxscript>=0.1
+
+# Kaggle CLI & Plotting
+kaggle>=1.6
+matplotlib>=3.9
+seaborn>=0.13
+tqdm>=4.66
+pyarrow>=18.0
